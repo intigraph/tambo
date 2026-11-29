@@ -34,15 +34,15 @@ probe = { asset = "bobbin-{tag}-{target}.tar.gz", sums_asset = "SHA256SUMS.txt" 
 [yupana]
 repo = "intigraph/yupana"
 tag = "v{version}"
-version = "0.20.0"
+version = "0.22.0"
 asset = "yupana-{tag}-{target}.tar.gz"
 sums_asset = "SHA256SUMS"
 program = "yupana"
 
 [yupana.sha256]
-aarch64-apple-darwin = "c46aa20bab15aaa5414fe2a7068d24e9108d1019f2f9c878c1f06c0fc450e9bf"
-x86_64-apple-darwin = "b5ed39a1787b9433c64f02f67335c71f4ce79ad0b8447a3b26b6114b0f6796b4"
-x86_64-linux-gnu = "0df096a419957fcf907c7f2edc62d2a798ddf3103274a3fef8504a72596864de"
+aarch64-apple-darwin = "7a69348a1ac2b47b1452e670a4a3e2599fea19b326ac668b7e920b01fa077f9d"
+x86_64-apple-darwin = "40711b2029e340aa10298bd59f59d183759eccd7593da45e7bd1b2af4bf0f43d"
+x86_64-linux-gnu = "242afeceea3d58d6c0c8cbc32baabd1ca8b81882c6f9f57b835c12b19c2c263c"
 
 # Built from source at `revision` with `go install`; the release has no
 # Tambo-consumed binary, so the bump proves the tag's commit, not an executable.
