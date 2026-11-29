@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.18.3](https://github.com/intigraph/tambo/compare/v0.18.2...v0.18.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **builtins:** bump desire-path to 0.13.0 (aegis-1i5h1j.5) ([#333](https://github.com/intigraph/tambo/issues/333)) ([646a265](https://github.com/intigraph/tambo/commit/646a265dde2813e8775e062fbe77e1b4b0e47786))
+* **builtins:** bump quipu to 0.19.6 (aegis-1i5h1j.5) ([#331](https://github.com/intigraph/tambo/issues/331)) ([798977e](https://github.com/intigraph/tambo/commit/798977e71be5af5a944e4b9b7fcf93feb1fbed24))
+* **builtins:** bump yupana to 0.22.0 (aegis-1i5h1j.5) ([#332](https://github.com/intigraph/tambo/issues/332)) ([3e134b8](https://github.com/intigraph/tambo/commit/3e134b86ef16b3202314cf412e6fc2202fca60bd))
+* **members:** bump seeds to 0.31.6 (aegis-1i5h1j.5) ([#329](https://github.com/intigraph/tambo/issues/329)) ([aa89810](https://github.com/intigraph/tambo/commit/aa898107c3fc7ac99ec9e960ea6729e49ddd0377))
+* **members:** bump shuttle to 0.10.0 (aegis-1i5h1j.5) ([#330](https://github.com/intigraph/tambo/issues/330)) ([30c146f](https://github.com/intigraph/tambo/commit/30c146fffcde895cb7579da69cff15e42c868fd2))
+
 ## [0.18.2](https://github.com/intigraph/tambo/compare/v0.18.1...v0.18.2) (2026-11-28)
 
 
