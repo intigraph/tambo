@@ -31,7 +31,9 @@ jobs:
         run: |
           set -euo pipefail
           asset="mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" \
+          # Revalidate the public redirect; the asset digest remains pinned.
+          curl -fsSL --retry 3 --header "Cache-Control: no-cache" \
+            --header "Pragma: no-cache" -o "$RUNNER_TEMP/$asset" \
             "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/$asset"
           echo "${MDBOOK_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/mdbook"
