@@ -26,13 +26,14 @@ jobs:
       # together.
       - name: Install mdbook (pinned asset, sha256-verified)
         env:
+          GH_TOKEN: ${{ github.token }}
           MDBOOK_VERSION: "0.5.4"
           MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
         run: |
           set -euo pipefail
           asset="mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" \
-            "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/$asset"
+          gh release download "v${MDBOOK_VERSION}" --repo rust-lang/mdBook \
+            --pattern "$asset" --dir "$RUNNER_TEMP"
           echo "${MDBOOK_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/mdbook"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/mdbook"
