@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.4](https://github.com/intigraph/tambo/compare/v0.18.3...v0.18.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **builtins:** bump bobbin to 0.38.1 (aegis-1i5h1j.5) ([#338](https://github.com/intigraph/tambo/issues/338)) ([8130358](https://github.com/intigraph/tambo/commit/81303583dd9a91de0f206bb29eee152d36123493))
+* **builtins:** bump camayoc to 0.1.12 (aegis-1i5h1j.5) ([#339](https://github.com/intigraph/tambo/issues/339)) ([9193cb1](https://github.com/intigraph/tambo/commit/9193cb1a975430ce4adf195e14dc70fc0af18c8a))
+* **builtins:** bump quipu to 0.19.8 (aegis-1i5h1j.5) ([#341](https://github.com/intigraph/tambo/issues/341)) ([486b453](https://github.com/intigraph/tambo/commit/486b453f74bee814c71e04429dc3a94137674186))
+* **ci:** fetch pinned mdBook through the release API ([#344](https://github.com/intigraph/tambo/issues/344)) ([57ff3f5](https://github.com/intigraph/tambo/commit/57ff3f510b88378f06fc826f67255fd2f0902675))
+* **ci:** revalidate pinned mdBook release redirects ([#343](https://github.com/intigraph/tambo/issues/343)) ([e0c8c26](https://github.com/intigraph/tambo/commit/e0c8c26fcea36acf3eac98d37209fb7de0c93243))
+* **members:** bump seeds to 0.31.17 (aegis-1i5h1j.5) ([#345](https://github.com/intigraph/tambo/issues/345)) ([cde3135](https://github.com/intigraph/tambo/commit/cde31351601b2b7690be4b8ed295d2b588bca630))
+* **members:** bump shuttle to 0.11.0 (aegis-1i5h1j.5) ([#336](https://github.com/intigraph/tambo/issues/336)) ([122e479](https://github.com/intigraph/tambo/commit/122e4790d77b1af3544b6b623d327a0ee554d206))
+
 ## [0.18.3](https://github.com/intigraph/tambo/compare/v0.18.2...v0.18.3) (2026-11-29)
 
 
