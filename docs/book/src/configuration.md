@@ -267,3 +267,48 @@ is insufficient. `check-updates` reports external ownership rather than claiming
 release convergence. Apply records identity, while verify records functional
 proof. Changing executable paths invalidates retained verification even if the
 version strings match.
+
+## Yupana guard deployment
+
+Plans selecting Yupana require a reviewed `yupana_guard` section before apply,
+install, update or verify. Existing plans remain readable, but these operations
+refuse to leave the guard at compiled defaults. Choose the mode and every tenant's
+scope explicitly; `off` is a recorded choice and doctor still warns about it.
+
+```toml
+[yupana_guard]
+mode = "enforce"
+endpoint = "https://graph.example.com"
+
+[yupana_guard.scopes.developer]
+allow_paths = ["src/**", "tests/**"]
+deny_paths = ["src/credentials.rs"]
+max_impacted_files = 10
+
+[[yupana_guard.cases]]
+rule = "your-projected-rule"
+text = "a sample that this rule must match"
+expect = "match"
+path = "src/example.rs"
+
+[[yupana_guard.cases]]
+rule = "your-projected-rule"
+text = "a clean sample that this rule must allow"
+expect = "no-match"
+path = "src/example.rs"
+```
+
+Replace the example rule and samples with an existing projected rule's reviewed
+cases. Tambo does not create rules. Both directions must name the same rule;
+missing rules, failed cases and UNKNOWN results fail verification. Rule tests
+use the hook's actual projection through Yupana's side-effect-free engine.
+
+Apply and update prove the issued Quipu credential with an authenticated read
+and an unauthenticated negative control, merge mode, endpoint and tenant scopes
+into the user configuration, install hooks for both supported harnesses, refresh
+projection, and verify read-back. Existing unrelated configuration is preserved.
+A credential must already be issued and installed; Tambo never creates an identity
+to satisfy this check. Verify repeats the auth proof because Yupana's status
+reports configured credentials as acceptance unproven even after a successful read.
+Doctor reports signed cache availability separately; Tambo cannot manufacture a
+signed cache when the installed Yupana release does not provide one.

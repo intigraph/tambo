@@ -82,6 +82,7 @@ pub(crate) fn decide_convergence(
 
 pub fn apply(plan: &Plan, state_path: &Path, skip_install: bool) -> Result<State> {
     plan.validate()?;
+    crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     let mut failures = Vec::new();
     for &name in &plan.tools {
@@ -322,6 +323,7 @@ pub fn apply(plan: &Plan, state_path: &Path, skip_install: bool) -> Result<State
     }
     load_vocabulary(plan)?;
     consume_shares(plan, &mut state, state_path)?;
+    crate::yupana_guard::converge(plan)?;
     Ok(state)
 }
 
@@ -444,6 +446,7 @@ fn check_path_resolution(name: crate::model::ToolName) -> Result<()> {
 
 pub fn verify(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result<State> {
     plan.validate()?;
+    crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     // The hook bundles apply registers for the plan's tools (aegis-u1ybxo).
     // Asserted for every plan, as apply registers for every plan, and FIRST:
@@ -471,6 +474,7 @@ pub fn verify(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result
             .context("live Quipu client credential verification")?;
         println!("quipu credential: canonical file 0400/0700 and authenticated read verified; source: {source}");
     }
+    crate::yupana_guard::verify(plan)?;
     for &name in &plan.tools {
         if name == crate::model::ToolName::Quipu && plan.external_quipu {
             // A failed external path/version probe cannot retain an earlier proof.
@@ -816,6 +820,7 @@ pub fn check_updates(plan: &Plan) -> Result<bool> {
 /// each changed tool before recording it as current.
 pub fn update(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result<State> {
     plan.validate()?;
+    crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     if crate::package::brew_program().is_some()
         && plan.tools.iter().any(|name| {
@@ -921,6 +926,7 @@ pub fn update(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result
             }
         }
     }
+    crate::yupana_guard::converge(plan)?;
     if let Some(error) = camayoc_cli {
         return Err(error);
     }

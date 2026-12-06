@@ -81,14 +81,14 @@ fn mode_off_from_compiled_default_warns() {
 }
 
 #[test]
-fn explicitly_recorded_off_is_reported_not_warned() {
+fn explicitly_recorded_off_is_reported_and_warned() {
     let got = guard_findings(
         None,
         &status("off", USER_CONFIG, "accepted"),
         Some(HOOKS_BOTH),
         &everywhere,
     );
-    assert!(warnings(&got).is_empty(), "{got:#?}");
+    assert_eq!(warnings(&got).len(), 1);
     assert!(got[0]
         .detail
         .starts_with(&format!("off by explicit choice recorded in {USER_CONFIG}")));
@@ -162,6 +162,7 @@ fn hooks_status_parses_both_shapes() {
         HarnessHooks {
             harness: "claude".into(),
             items: 198,
+            expected: None,
             counts: Some((198, 30, 20))
         }
     );
@@ -180,4 +181,35 @@ fn tenants_default_to_yupanas_own() {
         tenants_from_env(Some("worker, sattler")),
         vec![Some("worker".to_owned()), Some("sattler".to_owned())]
     );
+}
+
+#[test]
+fn missing_present_harness_and_partial_hooks_warn() {
+    let base = status("enforce", USER_CONFIG, "accepted");
+    let missing = guard_findings(
+        None,
+        &base,
+        Some("claude: 6/6 yupana hook(s) in settings.json\n"),
+        &everywhere,
+    );
+    assert!(warnings(&missing)
+        .iter()
+        .any(|f| f.subject.ends_with("hooks codex")));
+    for hooks in [
+        "claude: 1/6 yupana hook(s) in settings.json\ncodex: 2/2 yupana hook(s) in config.toml\n",
+        "claude: 6 hook item(s) via st; configured ok 6, live ok 0, firing ok 0\ncodex: 2/2 yupana hook(s) in config.toml\n",
+    ] {
+        let got = guard_findings(None, &base, Some(hooks), &everywhere);
+        assert!(warnings(&got).iter().any(|f| f.detail.contains("incomplete hook coverage")));
+    }
+}
+
+#[test]
+fn absent_signed_cache_warns() {
+    let base =
+        status("enforce", USER_CONFIG, "accepted").replace("\"loaded\": true", "\"loaded\": false");
+    let got = guard_findings(None, &base, Some(HOOKS_BOTH), &everywhere);
+    assert!(warnings(&got)
+        .iter()
+        .any(|f| f.subject.ends_with("signed cache")));
 }
