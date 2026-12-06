@@ -108,7 +108,9 @@ expect = "no-match"
             fs::create_dir_all(&credentials).unwrap();
             fs::set_permissions(&credentials, fs::Permissions::from_mode(0o700)).unwrap();
             let token = credentials.join("token");
-            fs::write(&token, "good-token").unwrap();
+            if !token.exists() {
+                fs::write(&token, "good-token").unwrap();
+            }
             fs::set_permissions(token, fs::Permissions::from_mode(0o400)).unwrap();
             plan.yupana_guard = Some(guard);
             plan.write(&plan_path).unwrap();
