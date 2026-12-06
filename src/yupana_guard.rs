@@ -137,7 +137,22 @@ fn configure(guard: &GuardPlan, path: &std::path::Path) -> Result<()> {
     doc["yupana"]["quipu"]["enabled"] = toml_edit::value(true);
     let scopes = toml::to_string(&guard.scopes)?.parse::<toml_edit::DocumentMut>()?;
     for (tenant, scope) in scopes.iter() {
-        doc["yupana"]["policy"]["scopes"][tenant] = scope.clone();
+        let current = doc
+            .get("yupana")
+            .and_then(|v| v.get("policy"))
+            .and_then(|v| v.get("scopes"))
+            .and_then(|v| v.get(tenant));
+        let equal = current
+            .and_then(|v| v.as_table())
+            .map(|v| v.to_string().parse::<toml::Value>())
+            .and_then(Result::ok)
+            == scope
+                .as_table()
+                .map(|v| v.to_string().parse::<toml::Value>())
+                .and_then(Result::ok);
+        if !equal {
+            doc["yupana"]["policy"]["scopes"][tenant] = scope.clone();
+        }
     }
     let parent = path.parent().context("guard config has no parent")?;
     fs::create_dir_all(parent)?;
