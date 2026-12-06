@@ -94,7 +94,15 @@ expect = "no-match"
                 .ok()
                 .and_then(|s| toml::from_str(&s).ok())
                 .unwrap_or(toml::Value::Table(Default::default()));
-            config.as_table_mut().unwrap().insert("yupana".into(), toml::Value::try_from(&serde_json::json!({"policy": {"mode": "enforce", "scopes": guard.scopes}, "quipu": {"endpoint": "http://quipu.test", "enabled": true}})).unwrap());
+            let mut yupana: toml::Value = toml::from_str("[policy]\nmode = 'enforce'\n[quipu]\nendpoint = 'http://quipu.test'\nenabled = true\n").unwrap();
+            yupana["policy"].as_table_mut().unwrap().insert(
+                "scopes".into(),
+                toml::Value::try_from(&guard.scopes).unwrap(),
+            );
+            config
+                .as_table_mut()
+                .unwrap()
+                .insert("yupana".into(), yupana);
             fs::write(config_path, toml::to_string(&config).unwrap()).unwrap();
             let credentials = root.join(".config/quipu");
             fs::create_dir_all(&credentials).unwrap();
