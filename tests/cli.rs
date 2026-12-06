@@ -68,6 +68,44 @@ fn command(root: &Path, bin: &Path) -> Command {
 }
 
 fn command_named(root: &Path, bin: &Path, name: &str) -> Command {
+    let plan_path = root.join("caboodle-plan.toml");
+    if let Ok(mut plan) = caboodle::model::Plan::read(&plan_path) {
+        if plan.tools.contains(&caboodle::model::ToolName::Yupana) && plan.yupana_guard.is_none() {
+            let guard: caboodle::yupana_guard::GuardPlan = toml::from_str(
+                r#"
+mode = "enforce"
+endpoint = "http://quipu.test"
+[scopes.developer]
+allow_paths = ["src/**"]
+[[cases]]
+rule = "fixture-rule"
+text = "blocked"
+expect = "match"
+[[cases]]
+rule = "fixture-rule"
+text = "clean"
+expect = "no-match"
+"#,
+            )
+            .unwrap();
+            let config_path = root.join(".config/bobbin/config.toml");
+            fs::create_dir_all(config_path.parent().unwrap()).unwrap();
+            let mut config: toml::Value = fs::read_to_string(&config_path)
+                .ok()
+                .and_then(|s| toml::from_str(&s).ok())
+                .unwrap_or(toml::Value::Table(Default::default()));
+            config.as_table_mut().unwrap().insert("yupana".into(), toml::Value::try_from(&serde_json::json!({"policy": {"mode": "enforce", "scopes": guard.scopes}, "quipu": {"endpoint": "http://quipu.test", "enabled": true}})).unwrap());
+            fs::write(config_path, toml::to_string(&config).unwrap()).unwrap();
+            let credentials = root.join(".config/quipu");
+            fs::create_dir_all(&credentials).unwrap();
+            fs::set_permissions(&credentials, fs::Permissions::from_mode(0o700)).unwrap();
+            let token = credentials.join("token");
+            fs::write(&token, "good-token").unwrap();
+            fs::set_permissions(token, fs::Permissions::from_mode(0o400)).unwrap();
+            plan.yupana_guard = Some(guard);
+            plan.write(&plan_path).unwrap();
+        }
+    }
     let intent = root.join("caboodle-intent.toml");
     if !intent.exists() {
         fs::write(
@@ -271,6 +309,19 @@ exit 2
         "yupana",
         r#"
 if [ "${1:-}" = "--version" ]; then echo 'yupana @YUPANA@'; exit 0; fi
+if [ "${1:-}" = "--json" ]; then
+  case "$4" in
+    status) echo '{"policy_mode_provenance":{"effective":"enforce","source":"user config"},"policy":{"scope_configured":true},"quipu":{"auth":{"state":"configured_acceptance_unproven"}},"rule_set":{"state":"loaded","projected":1,"digest":"fixture"}}';;
+    refresh-projection) echo '{"outcome":"refreshed"}';;
+    rule-test) echo '{"summary":{"pass":2,"fail":0,"unknown":0}}';;
+    *) exit 2;;
+  esac
+  exit 0
+fi
+case "$*" in
+  'hooks install') exit 0;;
+  *'hooks status') printf 'claude: 6/6 yupana hook(s) in settings.json\ncodex: 2/2 yupana hook(s) in config.toml\n'; exit 0;;
+esac
 if [ "${1:-}" = "analyze" ]; then exit 0; fi
 if [ "${1:-}" = "callers" ]; then
   if [ -f fixture.rs ]; then echo 'fixture.rs:2 tambo_yupana_caller';

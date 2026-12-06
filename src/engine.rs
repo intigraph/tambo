@@ -446,7 +446,6 @@ fn check_path_resolution(name: crate::model::ToolName) -> Result<()> {
 
 pub fn verify(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result<State> {
     plan.validate()?;
-    crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     // The hook bundles apply registers for the plan's tools (aegis-u1ybxo).
     // Asserted for every plan, as apply registers for every plan, and FIRST:
@@ -474,7 +473,6 @@ pub fn verify(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result
             .context("live Quipu client credential verification")?;
         println!("quipu credential: canonical file 0400/0700 and authenticated read verified; source: {source}");
     }
-    crate::yupana_guard::verify(plan)?;
     for &name in &plan.tools {
         if name == crate::model::ToolName::Quipu && plan.external_quipu {
             // A failed external path/version probe cannot retain an earlier proof.
@@ -571,6 +569,7 @@ pub fn verify(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result
             emission::queue_transition(state_path, name, "verified", &runtime.version)?;
         }
     }
+    crate::yupana_guard::verify(plan)?;
     Ok(state)
 }
 
