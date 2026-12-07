@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/intigraph/tambo/compare/v0.18.10...v0.19.0) (2026-12-07)
+
+
+### Features
+
+* **yupana:** install the edit guard and its Quipu proof completely ([#363](https://github.com/intigraph/tambo/issues/363)) ([23680f3](https://github.com/intigraph/tambo/commit/23680f3dcf8eef8ba5ea64feab91d14a8bc7fca5))
+
 ## [0.18.10](https://github.com/intigraph/tambo/compare/v0.18.9...v0.18.10) (2026-12-07)
 
 
