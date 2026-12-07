@@ -298,6 +298,20 @@ mod tests {
         );
     }
     #[test]
+    fn clean_machine_fixture_has_reviewed_guard_cases() {
+        let plan: crate::model::Plan = toml::from_str(&format!(
+            "{}{}",
+            toml::to_string(&crate::model::Plan::for_profile(
+                crate::model::Profile::Everything
+            ))
+            .unwrap(),
+            include_str!("../tests/fixtures/yupana-guard.toml")
+        ))
+        .unwrap();
+        selected(&plan).unwrap().unwrap().validate().unwrap();
+    }
+
+    #[test]
     fn configuration_is_idempotent_and_preserves_unrelated_settings() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("config.toml");

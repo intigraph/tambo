@@ -34,8 +34,8 @@
       "kind": "interface",
       "source": "src/model.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fmodel.rs",
-      "summary": "The serialized Plan schema defines profiles, ordered tools, optional shares and destination database, intended-use contracts and host exclusions. Unknown plan fields are rejected.",
-      "source_sha256": "f381cb75867932d242fe1121c2cb6f754f0cc38499ee2075e09b466b25ff57e1",
+      "summary": "The serialized Plan schema defines profiles, ordered tools, optional shares and destination database, intended-use contracts and host exclusions. Plans selecting Yupana require explicit guard mode, endpoint, tenant scopes and rule cases before installation or verification. Unknown plan fields are rejected.",
+      "source_sha256": "f4d478c556f416aab99aff6150dadb4936e3d8f4f207842a88fd6ace30e7322c",
       "properties": {
         "interfaceKind": "file-format",
         "publicName": "caboodle-plan.toml Plan and JSON State"
@@ -82,8 +82,8 @@
       "kind": "start-here",
       "source": "docs/book/src/configuration.md",
       "subject": "http://aegis.gastown.local/ontology/doc/tambo/docs%2Fbook%2Fsrc%2Fconfiguration.md",
-      "summary": "Read the TOML plan, JSON progress state and explicit remote credential boundaries before changing installation targets or endpoint configuration.",
-      "source_sha256": "d3c1787b1dc8f169c709a30be52b6f3929d5e08251c624df0032f62f214b72eb",
+      "summary": "Read the TOML plan, JSON progress state and explicit remote credential boundaries before changing installation targets or endpoint configuration. Yupana deployment requires reviewed policy mode, tenant scopes and paired projected-rule cases, backed by an issued credential.",
+      "source_sha256": "b2de1b87e4eb179823be911634a32580c2dbd15d4b8b2a1e71c1e18f530ff579",
       "properties": {
         "startHereOrder": 2
       }
