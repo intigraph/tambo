@@ -40,6 +40,7 @@ pub(super) fn tenants_from_env(value: Option<&str>) -> Vec<Option<String>> {
 pub(super) struct HarnessHooks {
     pub harness: String,
     pub items: u64,
+    pub expected: Option<u64>,
     /// `configured ok / live ok / firing ok`, when st reports them.
     pub counts: Option<(u64, u64, u64)>,
 }
@@ -81,14 +82,16 @@ pub(super) fn parse_hooks_status(text: &str) -> Option<Vec<HarnessHooks>> {
             HarnessHooks {
                 harness: harness.to_owned(),
                 items: number_before(rest, "hook item(s)")?,
+                expected: None,
                 counts,
             }
         } else if rest.contains("yupana hook(s)") {
             let fraction = rest.split_whitespace().next()?;
-            let (have, _want) = fraction.split_once('/')?;
+            let (have, want) = fraction.split_once('/')?;
             HarnessHooks {
                 harness: harness.to_owned(),
                 items: have.parse().ok()?,
+                expected: Some(want.parse().ok()?),
                 counts: None,
             }
         } else {
@@ -170,7 +173,7 @@ pub(super) fn guard_findings(
             format!("NOT GUARDING: {summary}. Mode is off only because nothing set it; record a mode in the bobbin config (`[yupana.policy] mode = ...`) or record off explicitly"),
         ),
         "off" => Finding::new(
-            Level::Ok,
+            Level::Warn,
             subject.clone(),
             format!("off by explicit choice recorded in {source}: {summary}"),
         ),
@@ -204,6 +207,13 @@ pub(super) fn guard_findings(
         }
     }
 
+    if json.pointer("/signed_rule_set/loaded") != Some(&Value::Bool(true)) {
+        findings.push(Finding::new(
+            Level::Warn,
+            format!("{subject} signed cache"),
+            signed,
+        ));
+    }
     match hooks.map(parse_hooks_status) {
         None => findings.push(unknown(
             &format!("{subject} hooks"),
@@ -214,6 +224,14 @@ pub(super) fn guard_findings(
             "`yupana hooks status` output not understood",
         )),
         Some(Some(harnesses)) => {
+            for name in ["claude", "codex"] {
+                if present(name) && !harnesses.iter().any(|h| h.harness == name) {
+                    findings.push(unknown(
+                        &format!("{subject} hooks {name}"),
+                        "present harness missing from hook status",
+                    ));
+                }
+            }
             for hooks in harnesses {
                 let name = &hooks.harness;
                 let counts = hooks.counts.map_or(String::new(), |(c, l, f)| {
@@ -233,6 +251,19 @@ pub(super) fn guard_findings(
                         Level::Warn,
                         format!("{subject} hooks {name}"),
                         format!("{name} is present with 0 yupana hook items; it runs unguarded. Install them with `yupana hooks install --harness {name}`"),
+                    )
+                } else if hooks.expected.is_some_and(|want| hooks.items < want)
+                    || hooks
+                        .counts
+                        .is_some_and(|(c, l, f)| c == 0 || l == 0 || f == 0)
+                {
+                    Finding::new(
+                        Level::Warn,
+                        format!("{subject} hooks {name}"),
+                        format!(
+                            "incomplete hook coverage: {} hook item(s){counts}",
+                            hooks.items
+                        ),
                     )
                 } else {
                     Finding::new(

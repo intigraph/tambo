@@ -1,0 +1,19 @@
+
+[yupana_guard]
+mode = "enforce"
+endpoint = "http://127.0.0.1:3030"
+
+[yupana_guard.scopes.developer]
+allow_paths = ["src/**", "tests/**"]
+
+[[yupana_guard.cases]]
+rule = "fixture-blocked-marker"
+text = "fixture-blocked-marker"
+expect = "match"
+path = "src/example.rs"
+
+[[yupana_guard.cases]]
+rule = "fixture-blocked-marker"
+text = "clean fixture content"
+expect = "no-match"
+path = "src/example.rs"

@@ -298,6 +298,8 @@ pub struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack_config: Option<StackConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yupana_guard: Option<crate::yupana_guard::GuardPlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crew: Option<CrewSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<InstallIntent>,
@@ -351,7 +353,7 @@ pub struct QuipuMcp {
 }
 
 impl QuipuMcp {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         require_safe_text("quipu_mcp.url", &self.url)?;
         let rest = self
             .url
@@ -575,6 +577,7 @@ impl Plan {
             quipu_flavor: QuipuFlavor::default(),
             external_quipu: false,
             stack_config: Some(StackConfig::recommended()),
+            yupana_guard: None,
             crew: None,
             intent: None,
             embedding_model: None,
@@ -613,6 +616,12 @@ impl Plan {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if let Some(guard) = &self.yupana_guard {
+            guard.validate()?;
+            if !self.tools.contains(&ToolName::Yupana) {
+                bail!("[yupana_guard] requires yupana in the plan");
+            }
+        }
         if self.schema_version != SCHEMA_VERSION {
             bail!(
                 "unsupported plan schema {}; expected {}",

@@ -42,6 +42,17 @@ child_env['HOME'] = str(args.home)
 child_env['XDG_CONFIG_HOME'] = str(args.home / '.config')
 for name in ['QUIPU_AUTH_TOKEN', 'QUIPU_AUTH_TOKEN_FILE', 'QUIPU_SERVER']:
     child_env.pop(name, None)
+# Seed only the private fixture database before its server opens it.
+rule = args.root / 'guard-rule.ttl'
+rule.write_text(
+    '@prefix a: <http://aegis.gastown.local/ontology/> .\n'
+    'a:fixture-blocked-marker a a:TextRule ; '
+    'a:regex "fixture-blocked-marker" ; a:enforcementTier "block" .\n'
+)
+subprocess.run(
+    ['quipu', 'knot', str(rule), '--db', str(args.root / 'fixture.db')],
+    env=child_env, check=True, capture_output=True,
+)
 with (args.root / 'server.log').open('w') as log:
     process = subprocess.Popen(
         ['quipu-server', '--db', str(args.root / 'fixture.db'), '--bind', args.bind],

@@ -693,6 +693,27 @@ pub fn report<W: Write>(findings: &[Finding], installed: bool, output: &mut W) -
     Ok(failures == 0)
 }
 
+/// Require configured hook coverage for every installed harness.
+pub(crate) fn verify_yupana_hooks(body: &str) -> anyhow::Result<()> {
+    let hooks = yupana_guard::parse_hooks_status(body)
+        .ok_or_else(|| anyhow::anyhow!("Yupana hook status is UNKNOWN"))?;
+    for name in ["claude", "codex"] {
+        if crate::adapter::which_all(name, std::env::var_os("PATH").as_deref()).is_empty() {
+            continue;
+        }
+        let hook = hooks.iter().find(|h| h.harness == name).ok_or_else(|| {
+            anyhow::anyhow!("present harness {name} missing from Yupana hook status")
+        })?;
+        if hook.items == 0
+            || hook.expected.is_some_and(|want| hook.items < want)
+            || hook.counts.is_some_and(|(c, l, _)| c == 0 || l == 0)
+        {
+            anyhow::bail!("Yupana hook coverage for {name} is incomplete");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
