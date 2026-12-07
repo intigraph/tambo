@@ -159,7 +159,7 @@ jobs:
             exit 1
           fi
           grep -q 'missing canonical Quipu credential' doctor.log
-          tambo plan --profile kg --output bootstrap-plan.toml
+          tambo plan --profile kg --intent "$GITHUB_WORKSPACE/examples/caboodle-intent.toml" --output bootstrap-plan.toml
           tambo apply --plan bootstrap-plan.toml --state bootstrap-state.json 2>&1 | tee bootstrap-apply.log
           # A local CLI database roundtrip cannot prove a live client's auth.
           # Issue a fresh fixture credential to an isolated authenticated server.
