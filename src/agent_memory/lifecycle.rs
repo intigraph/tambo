@@ -578,7 +578,17 @@ fn journal(directory: &Path, phase: &str) -> Result<()> {
         "at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64()}))?,
     )
 }
-fn lock(directory: &Path) -> Result<fs::File> {
+struct LifecycleLock(fs::File);
+
+impl Drop for LifecycleLock {
+    fn drop(&mut self) {
+        // A concurrent fork can retain the open file description until exec.
+        // Release the lock explicitly instead of waiting for every copy to close.
+        let _ = FileExt::unlock(&self.0);
+    }
+}
+
+fn lock(directory: &Path) -> Result<LifecycleLock> {
     use std::os::unix::fs::OpenOptionsExt;
     let path = directory.join("apply.lock");
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink() || !m.is_file()) {
@@ -593,7 +603,7 @@ fn lock(directory: &Path) -> Result<fs::File> {
         .open(path)?;
     file.try_lock_exclusive()
         .context("another memory lifecycle operation is running")?;
-    Ok(file)
+    Ok(LifecycleLock(file))
 }
 pub fn check_tools(plan: &Plan, runner: &mut impl Runner) -> Result<()> {
     let requests=concat!("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"tambo-memory-verify\",\"version\":\"1\"}}}\n",
@@ -952,6 +962,21 @@ pub fn check_existing_redirect(paths: &[PathBuf]) -> Result<()> {
 }
 #[cfg(test)]
 mod rebase_tests {
+    #[test]
+    fn lifecycle_lock_releases_with_a_duplicate_descriptor_alive() {
+        let directory = tempfile::tempdir().unwrap();
+        let held = super::lock(directory.path()).unwrap();
+        let duplicate = held.0.try_clone().unwrap();
+        assert!(super::lock(directory.path()).is_err());
+        drop(held);
+        let reacquired = super::lock(directory.path()).unwrap();
+        assert!(super::lock(directory.path()).is_err());
+        drop(duplicate);
+        assert!(super::lock(directory.path()).is_err());
+        drop(reacquired);
+        assert!(super::lock(directory.path()).is_ok());
+    }
+
     use super::*;
     fn change(before: &str, after: &str) -> Change {
         Change {
