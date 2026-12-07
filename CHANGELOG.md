@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.10](https://github.com/intigraph/tambo/compare/v0.18.9...v0.18.10) (2026-12-07)
+
+
+### Bug Fixes
+
+* **builtins:** bump bobbin to 0.38.2 ([#367](https://github.com/intigraph/tambo/issues/367)) ([7e4c406](https://github.com/intigraph/tambo/commit/7e4c4065d32d0caa96112dd031770706d2772c98))
+
 ## [0.18.9](https://github.com/intigraph/tambo/compare/v0.18.8...v0.18.9) (2026-12-07)
 
 
