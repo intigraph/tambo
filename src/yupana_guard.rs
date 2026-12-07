@@ -132,6 +132,15 @@ fn configure(guard: &GuardPlan, path: &std::path::Path) -> Result<()> {
     } else {
         toml_edit::DocumentMut::new()
     };
+    if doc.get("yupana").is_none() {
+        doc["yupana"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    if doc["yupana"].get("policy").is_none() {
+        doc["yupana"]["policy"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    if doc["yupana"]["policy"].get("scopes").is_none() {
+        doc["yupana"]["policy"]["scopes"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
     doc["yupana"]["policy"]["mode"] = toml_edit::value(&guard.mode);
     doc["yupana"]["quipu"]["endpoint"] = toml_edit::value(&guard.endpoint);
     doc["yupana"]["quipu"]["enabled"] = toml_edit::value(true);
@@ -144,12 +153,13 @@ fn configure(guard: &GuardPlan, path: &std::path::Path) -> Result<()> {
             .and_then(|v| v.get(tenant));
         let equal = current
             .and_then(|v| v.as_table())
-            .map(|v| v.to_string().parse::<toml::Value>())
-            .and_then(Result::ok)
-            == scope
-                .as_table()
-                .map(|v| v.to_string().parse::<toml::Value>())
-                .and_then(Result::ok);
+            .and_then(|v| v.to_string().parse::<toml::Table>().ok())
+            .zip(
+                scope
+                    .as_table()
+                    .and_then(|v| v.to_string().parse::<toml::Table>().ok()),
+            )
+            .is_some_and(|(actual, expected)| actual == expected);
         if !equal {
             doc["yupana"]["policy"]["scopes"][tenant] = scope.clone();
         }
@@ -309,6 +319,20 @@ mod tests {
         ))
         .unwrap();
         selected(&plan).unwrap().unwrap().validate().unwrap();
+    }
+
+    #[test]
+    fn configuration_creates_reviewed_scope_on_clean_machine() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("config.toml");
+        let guard = plan();
+        configure(&guard, &path).unwrap();
+        let parsed: toml::Value = toml::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let scope: Scope = parsed["yupana"]["policy"]["scopes"]["developer"]
+            .clone()
+            .try_into()
+            .unwrap();
+        assert_eq!(&scope, &guard.scopes["developer"]);
     }
 
     #[test]
