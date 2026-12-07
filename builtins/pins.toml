@@ -20,37 +20,37 @@
 [quipu]
 repo = "intigraph/quipu"
 tag = "quipu-ai-v{version}"
-version = "0.19.11"
+version = "0.19.13"
 program = "quipu"
 probe = { asset = "quipu-{tag}-{target}.tar.gz", sums_asset = "{asset}.sha256" }
 
 [bobbin]
 repo = "intigraph/bobbin"
 tag = "v{version}"
-version = "0.38.1"
+version = "0.38.2"
 program = "bobbin"
 probe = { asset = "bobbin-{tag}-{target}.tar.gz", sums_asset = "SHA256SUMS.txt" }
 
 [yupana]
 repo = "intigraph/yupana"
 tag = "v{version}"
-version = "0.24.3"
+version = "0.24.4"
 asset = "yupana-{tag}-{target}.tar.gz"
 sums_asset = "SHA256SUMS"
 program = "yupana"
 
 [yupana.sha256]
-aarch64-apple-darwin = "4e9bdcf538ca8436df1aa2d16c8324201bbf548f661a31e589eb1c111df8903d"
-x86_64-apple-darwin = "d304131426faff55aca8bfdb489340b70aceae76f22521aa29a02f81f5bb55f7"
-x86_64-linux-gnu = "d5ed26aec36570d12ba75654298319da4a891497711ea7acdd853f5ca166f654"
+aarch64-apple-darwin = "7973518f7ec4437741d99eb5a1992ca5adf11a12528645fb2b1a40aa0742535b"
+x86_64-apple-darwin = "705b0c9a9849ea5ad9974370d1b951bea8bf840fcf8242d2d07ba24d9d79110d"
+x86_64-linux-gnu = "0ebf60af55f7d942ae3c858ea149a0c39190f54c34b378a822324b78d581560e"
 
 # Built from source at `revision` with `go install`; the release has no
 # Tambo-consumed binary, so the bump proves the tag's commit, not an executable.
 [desire-path]
 repo = "intigraph/desire-path"
 tag = "v{version}"
-version = "0.14.0"
-revision = "08ffd04cfbe28e7c160c823c41f2eecd050c6d34"
+version = "0.14.1"
+revision = "ee242c8a7a6bb86b000d63873def8018dcdd6a54"
 
 # The Camayoc SOURCE bundle: version, revision, asset and digest stay paired.
 [camayoc]
