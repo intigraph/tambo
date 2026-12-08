@@ -60,7 +60,7 @@ stack:tambo
 
 # Cross-cutting: how knowledge itself moves through the stack.
 stack:quipu tambo:knowledgeFlow
-    "structured sources -> camayoc RML executor -> quipu governed named graphs -> bobbin retrieval / quipu packs. Packs (.qpack.db) are ordinary quipu SQLite stores with a manifest: quipu unpack <pack> attaches one; quipu pack --verify <pack> proves integrity." ;
+    "structured sources -> camayoc RML executor -> quipu governed named graphs -> bobbin retrieval / quipu pendants. A pendant is a Quipu text share (manifest, export.nt, shapes): quipu import <pendant> verifies its hashes and stages its graph. Legacy binary packs (.qpack.db) keep quipu unpack <pack> and quipu pack --verify <pack>." ;
     rdfs:seeAlso <https://github.com/scbrown/quipu/blob/main/docs/design/spanner-capabilities.md> .
 
 # Former product identifiers

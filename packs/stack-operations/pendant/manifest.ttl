@@ -5,16 +5,16 @@
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix quipu: <https://quipu.dev/ontology/> .
 
-<urn:sha256:7f09ce4435f1125dc1aea1256fd758a2b69a5d90b9d6e677bb261459428ea167> a dcat:Dataset, prov:Entity ;
-  dct:identifier "sha256:7f09ce4435f1125dc1aea1256fd758a2b69a5d90b9d6e677bb261459428ea167" ;
-  prov:generatedAtTime "2026-11-05T01:48:38Z"^^xsd:dateTime ;
+<urn:sha256:a89d53ffa6b07802a5f96fbf96cfbdd3980f145dc5a0e1ff57739a70faf9a0b2> a dcat:Dataset, prov:Entity ;
+  dct:identifier "sha256:a89d53ffa6b07802a5f96fbf96cfbdd3980f145dc5a0e1ff57739a70faf9a0b2" ;
+  prov:generatedAtTime "2026-12-08T18:37:56Z"^^xsd:dateTime ;
   prov:wasAttributedTo [ a prov:SoftwareAgent ;
-    dct:title "quipu" ; quipu:version "0.16.6" ] ;
+    dct:title "quipu" ; quipu:version "0.19.15" ] ;
   dcat:distribution [ a dcat:Distribution ;
     dcat:mediaType "application/n-triples" ;
     dcat:downloadURL <payload:export.nt> ;
     spdx:checksum [ a spdx:Checksum ; spdx:algorithm spdx:checksumAlgorithm_sha256 ;
-      spdx:checksumValue "32a8688451e120174b7e130156dce725a54e617862f48136046065b14f7721ed" ] ],
+      spdx:checksumValue "7685039e754db6da00a6eaa4b7afef6a1c81aa9d0d0bc8cd4726355710a51683" ] ],
   [ a dcat:Distribution ; dcat:mediaType "text/turtle" ;
     dcat:downloadURL <payload:shapes.ttl> ;
     spdx:checksum [ a spdx:Checksum ; spdx:algorithm spdx:checksumAlgorithm_sha256 ;
