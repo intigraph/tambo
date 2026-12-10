@@ -356,9 +356,6 @@ batch_size = 64
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 aegis:repo_caboodle a aegis:GitRepo ; rdfs:label "repo_caboodle" ;
   aegis:repositorySha "{revision}" .
-aegis:repo-embedded-knowledge-databases-directive-2026-09-03 a aegis:Directive ;
-  rdfs:label "Repository-embedded knowledge databases" ;
-  aegis:issuedBy "Stiwi" ; aegis:applies_to aegis:repo_caboodle .
 ''')
     run([binary, "knot", context, "--db", database])
     # Curated repository content and validating shapes are repo-owned. Refuse

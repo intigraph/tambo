@@ -78,6 +78,23 @@ class RepositoryQuery(unittest.TestCase):
         result = set(source.query(QUERY).graph)
         self.assertEqual(result, published(expected))
 
+    def test_operational_directive_is_not_repository_payload(self):
+        source = Graph()
+        directive = A["repo-embedded-knowledge-databases-directive-2026-09-03"]
+        repo, doc = A.repo_caboodle, DOC["README.md"]
+        expected = {(repo, RDF.type, A.GitRepo),
+                    (repo, RDFS.label, Literal("Repository")),
+                    (doc, A.filePath, Literal("README.md"))}
+        for triple in expected | {
+            (directive, RDF.type, A.Directive),
+            (directive, RDFS.label, Literal("Operational instruction")),
+            (directive, A.issuedBy, Literal("Operator")),
+            (directive, A.applies_to, repo),
+            (doc, RDFS.seeAlso, directive),
+        }:
+            source.add(triple)
+        self.assertEqual(set(source.query(QUERY).graph), published(expected))
+
     def test_ideas_and_sssom_records_survive_without_identity_knots(self):
         source = Graph()
         S = Namespace("https://w3id.org/sssom/")

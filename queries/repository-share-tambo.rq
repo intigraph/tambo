@@ -73,10 +73,14 @@ WHERE {
   {
     VALUES ?s {
       aegis:repo_caboodle
-      aegis:repo-embedded-knowledge-databases-directive-2026-09-03
     }
     ?s ?p ?o .
   }
+  # The crew instruction is operational evidence, not repository payload.
+  # Carrying it without its private tracker/policy links fails receiver SHACL;
+  # leave both the instruction and references to it in the producer store.
+  FILTER(?s != aegis:repo-embedded-knowledge-databases-directive-2026-09-03)
+  FILTER(?o != aegis:repo-embedded-knowledge-databases-directive-2026-09-03)
   # Versioned crew memory is internal source, including references attached to
   # otherwise public context nodes. Internal backups use a separate explicit scope.
   FILTER(!STRSTARTS(STR(?s), "urn:quipu:memory:"))
