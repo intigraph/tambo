@@ -20,7 +20,7 @@
 [quipu]
 repo = "intigraph/quipu"
 tag = "quipu-ai-v{version}"
-version = "0.19.15"
+version = "0.19.19"
 program = "quipu"
 probe = { asset = "quipu-{tag}-{target}.tar.gz", sums_asset = "{asset}.sha256" }
 
