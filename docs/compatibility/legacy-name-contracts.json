@@ -686,10 +686,9 @@
     "scripts/build-repository-share.py": {
       "lines": {
         "1c4deda2a7f13c65e15044da0004a95ecce77886497411a4a65e0613e4668f45": 1,
-        "6a692b93eb125909349fff460af33b7855ec883b3ae641df7b40f480929ce9c4": 1,
         "781c5d54ffd8a352b16135f798f5b09415ab46acf51d482bb0d673d88b677d0e": 1
       },
-      "reason": "Exact legacy repo_caboodle identity is retained as the canonical Tambo repository former name; negative controls forbid arbitrary, reversed, duplicate or mismatched identity links."
+      "reason": "Exact legacy repo_caboodle input identity remains for the canonical Tambo repository former-name mapping; the private operational Directive and its repository reference are excluded from the public corpus."
     },
     "scripts/check-doc-links.sh": {
       "lines": {
@@ -859,9 +858,10 @@
     },
     "scripts/test-repository-share-query.py": {
       "lines": {
-        "e5c7831717f25ad9d8b3beb34883434b278446478e461ec42b38bd5a880ffa89": 1
+        "e5c7831717f25ad9d8b3beb34883434b278446478e461ec42b38bd5a880ffa89": 1,
+        "f25a06a16c8a14d2db2fb2f827032b53e9eb961f178401c723ba916b55b5e9d3": 1
       },
-      "reason": "Exact legacy repo_caboodle identity is retained as the canonical Tambo repository former name; negative controls forbid arbitrary, reversed, duplicate or mismatched identity links."
+      "reason": "Exact legacy repo_caboodle input identity exercises canonical Tambo former-name compatibility and the negative control proving private operational Directive payloads and references are excluded."
     },
     "scripts/test-stack-pendants.py": {
       "lines": {
