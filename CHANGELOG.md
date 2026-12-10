@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.4](https://github.com/intigraph/tambo/compare/v0.19.3...v0.19.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **jobs:** explicitly release policy replacement lock ([#386](https://github.com/intigraph/tambo/issues/386)) ([de02074](https://github.com/intigraph/tambo/commit/de02074e6c6ca6570bded8b420c5d8a1fbe6d0fb))
+
 ## [0.19.3](https://github.com/intigraph/tambo/compare/v0.19.2...v0.19.3) (2026-12-10)
 
 
