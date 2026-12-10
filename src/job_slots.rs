@@ -397,6 +397,42 @@ mod native {
         })
     }
 
+    struct PolicyLock(File);
+
+    impl Drop for PolicyLock {
+        fn drop(&mut self) {
+            // A concurrent fork may retain this open file description until exec.
+            // Release ownership now rather than waiting for every copy to close.
+            let _ = FileExt::unlock(&self.0);
+        }
+    }
+
+    #[test]
+    fn policy_lock_release_does_not_wait_for_inherited_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lock");
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        FileExt::try_lock_exclusive(&file).unwrap();
+        let inherited = file.try_clone().unwrap();
+        let contender = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let owner = PolicyLock(file);
+        assert!(FileExt::try_lock_exclusive(&contender).is_err());
+        drop(owner);
+        FileExt::try_lock_exclusive(&contender).unwrap();
+        FileExt::unlock(&contender).unwrap();
+        drop(inherited);
+    }
+
     fn install_policy(
         parent: &Path,
         text: &[u8],
@@ -426,6 +462,7 @@ mod native {
             bail!("invalid policy replacement lock");
         }
         FileExt::try_lock_exclusive(&lock)?;
+        let _lock = PolicyLock(lock);
         let target = parent.join("st-job-slots");
         let old = if absent(&target)? {
             None
