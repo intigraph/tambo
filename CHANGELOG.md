@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.6](https://github.com/intigraph/tambo/compare/v0.19.5...v0.19.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **pendant:** publish valid repository corpus without aliases ([fd80d2e](https://github.com/intigraph/tambo/commit/fd80d2ec12744eb41d247fe412384d2df1e24971))
+
 ## [0.19.5](https://github.com/intigraph/tambo/compare/v0.19.4...v0.19.5) (2026-12-11)
 
 
