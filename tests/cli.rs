@@ -2804,6 +2804,107 @@ fn installer_artifact_binding_requires_exact_tag_and_both_valid_hashes() {
 }
 
 #[test]
+#[cfg(unix)]
+fn unbound_update_self_refuses_on_a_consumer_managed_host() {
+    let guard = "delivered by the release consumer";
+    for custom_root in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        fake_tool(&bin, "caboodle", "echo 'caboodle 0.2.0'");
+        fake_tool(
+            &bin,
+            "curl",
+            "printf '%s\\n' \"$*\" >> \"$HOME/release-requests.log\"; exit 22",
+        );
+        let consumer = if custom_root {
+            root.path().join("elsewhere/consumer")
+        } else {
+            root.path().join(".local/state/caboodle-consumer")
+        };
+        fs::create_dir_all(&consumer).unwrap();
+        let before = fs::read(bin.join("caboodle")).unwrap();
+        let run = |arguments: &[&str]| {
+            let mut updater = Command::cargo_bin("caboodle").unwrap();
+            updater
+                .current_dir(root.path())
+                .env_clear()
+                .env("HOME", root.path())
+                .env("PATH", &bin)
+                .arg("update-self")
+                .args(arguments);
+            if custom_root {
+                updater.env("TAMBO_CONSUMER_STATE", &consumer);
+            }
+            let output = updater.output().unwrap();
+            (
+                output.status.success(),
+                String::from_utf8_lossy(&output.stderr).to_string(),
+            )
+        };
+        // Latest and an exact tag without artifact binding: refused before any
+        // release lookup, state lock or install, naming the consumer.
+        for arguments in [&[][..], &["--tag", "v0.2.1"][..]] {
+            let (ok, stderr) = run(arguments);
+            assert!(!ok, "{stderr}");
+            assert!(stderr.contains(guard), "{stderr}");
+            assert!(stderr.contains(&consumer.display().to_string()), "{stderr}");
+            assert!(!root.path().join("release-requests.log").exists());
+            assert!(!root.path().join(".caboodle").exists());
+            assert_eq!(fs::read(bin.join("caboodle")).unwrap(), before);
+        }
+        // --check and the artifact-bound form the consumer runs are not refused
+        // by this guard (they fail later here only because curl is a stub).
+        let hash = "a".repeat(64);
+        for arguments in [
+            &["--check"][..],
+            &[
+                "--tag",
+                "v0.2.1",
+                "--archive-sha256",
+                &hash,
+                "--binary-sha256",
+                &hash,
+            ][..],
+        ] {
+            let (_, stderr) = run(arguments);
+            assert!(!stderr.contains(guard), "{stderr}");
+        }
+        assert!(root.path().join("release-requests.log").exists());
+        assert_eq!(fs::read(bin.join("caboodle")).unwrap(), before);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn unbound_update_self_is_not_refused_without_a_consumer() {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    fake_tool(&bin, "caboodle", "echo 'caboodle 0.2.0'");
+    fake_tool(
+        &bin,
+        "curl",
+        "printf '%s\\n' \"$*\" >> \"$HOME/release-requests.log\"; exit 22",
+    );
+    let output = Command::cargo_bin("caboodle")
+        .unwrap()
+        .current_dir(root.path())
+        .env_clear()
+        .env("HOME", root.path())
+        .env("PATH", &bin)
+        .args(["update-self", "--tag", "v0.2.1"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("delivered by the release consumer"),
+        "{stderr}"
+    );
+    assert!(root.path().join("release-requests.log").exists());
+}
+
+#[test]
 fn doctor_reports_blockers_without_changing_anything() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");

@@ -228,6 +228,40 @@ fn held() -> bool {
     hold_entry_blocks(path.as_deref())
 }
 
+/// State root of the host release consumer, which records the installer
+/// identity it delivered. `TAMBO_CONSUMER_STATE` names a non-default root.
+fn consumer_state() -> Option<PathBuf> {
+    env::var_os("TAMBO_CONSUMER_STATE")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".local/state/caboodle-consumer"))
+        })
+        .filter(|path| !path.as_os_str().is_empty())
+}
+
+/// On a consumer-managed host, the consumer owns installer delivery. An
+/// unbound self-update would replace the installer behind the identity the
+/// consumer recorded, so it refuses and names the consumer instead. Only the
+/// artifact-bound form (the one the consumer itself runs) and `--check` pass.
+/// An unreadable state root counts as managed.
+fn refuse_unbound_self_update_on_consumer_host() -> Result<()> {
+    let Some(root) = consumer_state() else {
+        return Ok(());
+    };
+    match fs::symlink_metadata(&root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => bail!(
+            "this host's installer is delivered by the release consumer (state {}); \
+             an unbound update-self would bypass the installed identity it records. \
+             Let the consumer's next run deliver the release, or bind the exact \
+             release with --tag, --archive-sha256 and --binary-sha256",
+            root.display()
+        ),
+    }
+}
+
 /// A hold is a directory entry, even if its symlink target is absent.
 /// Unknown paths or metadata errors cannot establish that the hold is absent.
 fn hold_entry_blocks(path: Option<&Path>) -> bool {
@@ -559,6 +593,9 @@ fn update_binary(
                 bail!("installer artifact binding requires lowercase SHA256 values");
             }
         }
+    }
+    if tool.is_none() && expected_artifacts.is_none() && !check_only {
+        refuse_unbound_self_update_on_consumer_host()?;
     }
     let tool_id = tool.map_or("caboodle", |t| t.as_str());
     let (repo, binary, _, _) = names(tool, "v0.0.0")?;
