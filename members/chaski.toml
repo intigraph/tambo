@@ -3,7 +3,7 @@
 name = "chaski"
 kind = "python-wheel"
 repo = "scbrown/chaski"
-version = "0.16.2"
+version = "0.21.1"
 tag = "v{version}"
 asset = "chaski_reactor-{version}-py3-none-any.whl"
 version_argv = ["--version"]
@@ -12,7 +12,7 @@ prerequisites = ["python3"]
 profiles = ["crew", "everything"]
 
 [sha256]
-any = "3ce62cb1d5ff92c9e503cab141f5de5a2c5ddd0d4c3d1902f9de9329562714f1"
+any = "9a76c2d1861285a09d7cf191a5313e5acde9205466cf418002c02e7215896c69"
 
 [[programs]]
 name = "chaski"
