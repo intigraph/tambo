@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.10](https://github.com/intigraph/tambo/compare/v0.19.9...v0.19.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* **prime:** wait for complete loopback requests on macOS ([#409](https://github.com/intigraph/tambo/issues/409)) ([80d190e](https://github.com/intigraph/tambo/commit/80d190e89cdb5119fed6ea470acbcd46f641ad20))
+
 ## [0.19.9](https://github.com/intigraph/tambo/compare/v0.19.8...v0.19.9) (2026-12-17)
 
 
