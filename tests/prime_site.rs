@@ -2,7 +2,7 @@
 #![cfg(unix)]
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,49 @@ fn private_curl() -> tempfile::TempDir {
     dir
 }
 
+fn read_request(stream: &mut TcpStream) -> Vec<u8> {
+    // On macOS accept can inherit O_NONBLOCK. Wait for curl's headers
+    // before replying so closing the socket cannot discard an in-flight GET.
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let mut bytes = Vec::new();
+    while !bytes.ends_with(b"\r\n\r\n") && bytes.len() < 8192 {
+        let mut part = [0u8; 512];
+        match stream.read(&mut part) {
+            Ok(0) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => panic!("reading fixture request: {e}"),
+            Ok(n) => bytes.extend_from_slice(&part[..n]),
+        }
+    }
+    assert!(bytes.ends_with(b"\r\n\r\n"), "incomplete fixture request");
+    bytes
+}
+
+#[test]
+fn nonblocking_accept_waits_for_complete_headers() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    // Model an accepted socket inheriting the listener's nonblocking mode.
+    stream.set_nonblocking(true).unwrap();
+    client
+        .write_all(b"GET /brief/source.json HTTP/1.1\r\n")
+        .unwrap();
+    let writer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        client.write_all(b"Host: localhost\r\n\r\n").unwrap();
+    });
+    let request = read_request(&mut stream);
+    writer.join().unwrap();
+    assert_eq!(
+        request,
+        b"GET /brief/source.json HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    );
+}
+
 struct Server {
     url: String,
     request: Arc<Mutex<String>>,
@@ -63,19 +106,9 @@ impl Server {
                 }
             };
             stream
-                .set_read_timeout(Some(Duration::from_secs(1)))
-                .unwrap();
-            stream
                 .set_write_timeout(Some(Duration::from_secs(1)))
                 .unwrap();
-            let mut bytes = Vec::new();
-            while !bytes.ends_with(b"\r\n\r\n") && bytes.len() < 8192 {
-                let mut part = [0u8; 512];
-                match stream.read(&mut part) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => bytes.extend_from_slice(&part[..n]),
-                }
-            }
+            let bytes = read_request(&mut stream);
             *captured.lock().unwrap() = String::from_utf8_lossy(&bytes).into_owned();
             thread::sleep(pause);
             let header = format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nLocation: http://127.0.0.1:1/never\r\nConnection: close\r\n\r\n", body.len());
