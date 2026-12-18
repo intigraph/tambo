@@ -319,3 +319,21 @@ jobs:
             exit 0
           fi
           echo "Notified scbrown/homebrew-tap: $REPO $TAG"
+
+  notify-apt:
+    name: Notify scbrown/apt
+    needs: publish
+    # Tag pushes skip release-please, so check the publisher's result explicitly.
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Dispatch release-published
+        env:
+          GH_TOKEN: ${{ secrets.APT_DISPATCH_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?APT_DISPATCH_TOKEN is required to notify scbrown/apt}"
+          gh api --method POST repos/scbrown/apt/dispatches -f event_type=release-published --silent
