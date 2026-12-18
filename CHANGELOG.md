@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.11](https://github.com/intigraph/tambo/compare/v0.19.10...v0.19.11) (2026-12-18)
+
+
+### Bug Fixes
+
+* **builtins:** bump quipu to 0.19.27 (aegis-1i5h1j.5) ([#411](https://github.com/intigraph/tambo/issues/411)) ([f83f06b](https://github.com/intigraph/tambo/commit/f83f06b5a803afd022acb465e749d59a25bb6f1e))
+
 ## [0.19.10](https://github.com/intigraph/tambo/compare/v0.19.9...v0.19.10) (2026-12-17)
 
 
