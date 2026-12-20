@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.13](https://github.com/intigraph/tambo/compare/v0.19.12...v0.19.13) (2026-12-20)
+
+
+### Bug Fixes
+
+* **builtins:** bump camayoc to 0.1.17 (aegis-1i5h1j.5) ([#419](https://github.com/intigraph/tambo/issues/419)) ([5c1cac6](https://github.com/intigraph/tambo/commit/5c1cac687484aae5f1cd347370233cc853a05a16))
+* **members:** bump seeds to 0.44.3 (aegis-1i5h1j.5) ([#417](https://github.com/intigraph/tambo/issues/417)) ([b183374](https://github.com/intigraph/tambo/commit/b183374ed68896f90b3867dd51debec9f00d315d))
+* **members:** bump shuttle to 0.13.2 (aegis-1i5h1j.5) ([#418](https://github.com/intigraph/tambo/issues/418)) ([1a74129](https://github.com/intigraph/tambo/commit/1a741294dac52129061659c93f250869ffd0b5e0))
+
 ## [0.19.12](https://github.com/intigraph/tambo/compare/v0.19.11...v0.19.12) (2026-12-19)
 
 
