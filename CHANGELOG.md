@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.15](https://github.com/intigraph/tambo/compare/v0.19.14...v0.19.15) (2026-12-22)
+
+
+### Bug Fixes
+
+* **builtins:** bump desire-path to 0.15.2 (aegis-1i5h1j.5) ([#426](https://github.com/intigraph/tambo/issues/426)) ([c068ef7](https://github.com/intigraph/tambo/commit/c068ef783d945d3c96e3dc381dbcb4dc5b41d50e))
+* **members:** bump seeds to 0.44.10 (aegis-1i5h1j.5) ([#425](https://github.com/intigraph/tambo/issues/425)) ([50ca520](https://github.com/intigraph/tambo/commit/50ca520fef6e9c7a9afed915c5ecff2ff4b02661))
+
 ## [0.19.14](https://github.com/intigraph/tambo/compare/v0.19.13...v0.19.14) (2026-12-21)
 
 
