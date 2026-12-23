@@ -8,6 +8,7 @@ use toml_edit::{value, DocumentMut};
 
 pub const BUNDLE_NAME: &str = "camayoc-memory";
 
+mod drift;
 pub mod hooks;
 pub mod lifecycle;
 #[cfg(test)]
@@ -172,7 +173,7 @@ pub fn assess_with_mode(report: &Value, mode: RedirectMode) -> Result<Value> {
     )
 }
 
-/// Verify the exact plan's current files and the owner's live firing report.
+/// Verify the plan's memory-owned settings and the owner's live firing report.
 /// No functional writes, hook invocation, or auto-memory mutation occurs here.
 pub fn verify(directory: &Path, runner: &mut impl lifecycle::Runner) -> Result<Value> {
     let plan = lifecycle::load(directory)?;
@@ -197,15 +198,9 @@ pub fn verify(directory: &Path, runner: &mut impl lifecycle::Runner) -> Result<V
     if owner["root"] != plan.root.display().to_string() {
         drift.push("owner report is for another or unknown store".to_string());
     }
+    let mut found = drift::Findings::default();
     for bundle in &plan.bundles {
-        if owner["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|r| r["bundle"] == bundle["name"] && r["version"] != bundle["version"])
-        {
-            drift.push("registered bundle version differs from plan".to_string());
-        }
+        drift::bundle(&plan.root, bundle, &owner, &mut found);
     }
     let state = std::fs::read(directory.join("state.json"))
         .ok()
@@ -214,13 +209,9 @@ pub fn verify(directory: &Path, runner: &mut impl lifecycle::Runner) -> Result<V
         drift.push("memory plan is not applied".to_string());
     }
     for change in &lifecycle::changes(directory, &plan).unwrap_or_else(|_| plan.changes.clone()) {
-        if std::fs::read_to_string(&change.path).ok().as_deref() != Some(change.after.as_str()) {
-            drift.push(format!(
-                "configured file differs: {}",
-                change.path.display()
-            ));
-        }
+        drift::file(&plan, change, &mut found);
     }
+    drift.append(&mut found.drift);
     for args in [
         vec!["--version"],
         vec!["record", "decision", "--help"],
@@ -243,6 +234,7 @@ pub fn verify(directory: &Path, runner: &mut impl lifecycle::Runner) -> Result<V
         result["hook_setup_status"] = json!("pending");
     }
     result["configuration_drift"] = json!(drift);
+    result["unrelated_changes"] = json!(found.unrelated);
     result["plan_id"] = json!(plan.id);
     result["source_revision"] = json!(plan.source_revision);
     Ok(result)
