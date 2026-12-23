@@ -82,6 +82,26 @@ owner to report configuration, a live carrier and recent firing evidence for
 each required event in both harnesses. An idle role is reported separately and
 does not require every fleet member to restart. Configuration alone cannot pass.
 
+Verification compares what the plan owns, not every byte of a shared file:
+
+- In `shantytown.toml` and the Bobbin configuration, only the memory settings are
+  compared: the environment keys the plan sets and `knowledge_budget_pct`. A
+  changed or removed setting, or the same key added in another table, is drift.
+  So is a file that is missing or no longer parses.
+- The capture configuration and generated skills must match byte for byte.
+- The registered `camayoc-memory` bundle must equal the reviewed one.
+- The registered Bobbin bundle may be a later release with the same major
+  version. Its owner must be unchanged or Bobbin itself, and it must keep the
+  reviewed prompt hook: same command, matcher and timeout, at least the reviewed
+  roles and harnesses, and declared firing evidence with no longer an age limit.
+  The evidence command itself may change with the release. An added prompt hook,
+  a downgrade, another major version, a version that is not
+  `major.minor.patch`, or an edit without a version change is drift.
+
+Drift is listed in `configuration_drift` and fails the command. Other edits to
+shared files and compatible bundle updates are listed in `unrelated_changes` and
+do not. Neither list prints setting values. Restore keeps its own stricter rules.
+
 The memory wrapper delegates to Camayoc and records only plan, harness, event,
 session, completion time and exit code. Ordinary hook failures exit zero; an
 intentional memory redirect may return two. A hook whose plan is not applied

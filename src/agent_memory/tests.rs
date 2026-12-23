@@ -861,3 +861,191 @@ fn a_prior_bundle_listed_with_default_harnesses_snapshots_and_a_real_edit_refuse
         }
     }
 }
+
+fn applied(temp: &Path) -> (PathBuf, Owner) {
+    let (directory, mut owner) = prepare(temp);
+    lifecycle::apply(&directory, &mut owner).unwrap();
+    (directory, owner)
+}
+#[test]
+fn the_plan_sets_only_settings_that_verification_owns() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, _) = prepare(temp.path());
+    let plan = lifecycle::load(&directory).unwrap();
+    let crew = &plan.changes[1];
+    let parse = |s: &str| s.parse::<toml::Value>().unwrap()["env"].clone();
+    let before = parse(crew.before.as_deref().unwrap());
+    let mut added: Vec<_> = parse(&crew.after)
+        .as_table()
+        .unwrap()
+        .keys()
+        .filter(|k| before.get(k.as_str()).is_none())
+        .cloned()
+        .collect();
+    let mut owned = super::drift::OWNED_ENV.to_vec();
+    added.sort();
+    owned.sort_unstable();
+    assert_eq!(added, owned);
+}
+#[test]
+fn unrelated_edits_to_shared_files_are_reported_but_not_drift() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = applied(temp.path());
+    let crew = owner.root.join("shantytown.toml");
+    let text = fs::read_to_string(&crew).unwrap();
+    let edited = text.replace("UNRELATED = 'keep'", "UNRELATED = 'secret-value'");
+    assert_ne!(edited, text);
+    fs::write(&crew, format!("{edited}[later]\nkey = 1\n")).unwrap();
+    let bobbin = temp.path().join("bobbin.toml");
+    let text = fs::read_to_string(&bobbin).unwrap();
+    fs::write(&bobbin, format!("{text}other = true\n")).unwrap();
+    let report = verify(&directory, &mut owner).unwrap();
+    assert_eq!(report["hook_setup_status"], "verified", "{report}");
+    assert_eq!(report["configuration_drift"], json!([]));
+    assert_eq!(report["unrelated_changes"].as_array().unwrap().len(), 2);
+    assert!(!report.to_string().contains("secret-value"));
+    // Unrelated edits do not excuse missing firing evidence.
+    owner.report["items"][1]["firing"] = json!("silent");
+    assert_eq!(
+        verify(&directory, &mut owner).unwrap()["hook_setup_status"],
+        "pending"
+    );
+}
+#[test]
+fn changed_removed_or_overridden_memory_settings_remain_drift() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = applied(temp.path());
+    let crew = owner.root.join("shantytown.toml");
+    let bobbin = temp.path().join("bobbin.toml");
+    let mut cases = Vec::new();
+    let text = fs::read_to_string(&crew).unwrap();
+    for key in super::drift::OWNED_ENV {
+        let line = text
+            .lines()
+            .find(|l| l.starts_with(&format!("{key} =")))
+            .unwrap();
+        cases.push((&crew, text.replace(line, &format!("{key} = \"changed\""))));
+        cases.push((&crew, text.replace(&format!("{line}\n"), "")));
+    }
+    cases.push((
+        &crew,
+        format!("{text}[roles.worker.env]\nCAMAYOC_CAPTURE = \"0\"\n"),
+    ));
+    cases.push((&crew, text.replace("[env]", "[moved]")));
+    cases.push((&crew, format!("{text}not toml")));
+    let text = fs::read_to_string(&bobbin).unwrap();
+    cases.push((&bobbin, text.replace("20.0", "1.0")));
+    cases.push((&bobbin, "[context]\n".to_string()));
+    let capture = directory.join("capture.json");
+    let skill = temp.path().join("claude/skills/camayoc-memory/SKILL.md");
+    cases.push((&capture, "{}".to_string()));
+    cases.push((&skill, "edited cy record".to_string()));
+    for (path, body) in cases {
+        let reviewed = fs::read_to_string(path).unwrap();
+        assert_ne!(reviewed, body);
+        fs::write(path, &body).unwrap();
+        let report = verify(&directory, &mut owner).unwrap();
+        assert_eq!(report["hook_setup_status"], "pending", "{body}");
+        assert_ne!(report["configuration_drift"], json!([]), "{body}");
+        assert_eq!(report["unrelated_changes"], json!([]), "{body}");
+        fs::write(path, reviewed).unwrap();
+    }
+    fs::remove_file(&crew).unwrap();
+    assert_eq!(
+        verify(&directory, &mut owner).unwrap()["hook_setup_status"],
+        "pending"
+    );
+}
+#[test]
+fn only_compatible_bundle_updates_verify() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = applied(temp.path());
+    let report = owner.report.clone();
+    let mut check = |name: &str, edit: &dyn Fn(&mut Value)| {
+        let path = owner.root.join(format!("hook-bundles/{name}.json"));
+        let reviewed = fs::read(&path).unwrap();
+        let mut bundle: Value = serde_json::from_slice(&reviewed).unwrap();
+        edit(&mut bundle);
+        fs::write(&path, serde_json::to_vec(&bundle).unwrap()).unwrap();
+        owner.report = report.clone();
+        for row in owner.report["items"].as_array_mut().unwrap() {
+            if row["bundle"] == name {
+                row["version"] = bundle["version"].clone();
+            }
+        }
+        let result = verify(&directory, &mut owner).unwrap();
+        fs::write(&path, reviewed).unwrap();
+        result["hook_setup_status"] == "verified"
+    };
+    let newer = |b: &mut Value| b["version"] = json!("0.36.0");
+    assert!(check("bobbin", &|_| {}));
+    // The shape of a real release: the tool ships its own bundle with a new
+    // evidence reader and different hooks for events memory does not use.
+    assert!(check("bobbin", &|b| {
+        newer(b);
+        b["owner"] = json!("bobbin");
+        b["hooks"][0]["evidence"]["command"] = json!("new-reader");
+        b["hooks"].as_array_mut().unwrap().truncate(2);
+    }));
+    let refused: &[&dyn Fn(&mut Value)] = &[
+        &|b| b["version"] = json!("0.20.9"),
+        &|b| b["version"] = json!("1.0.0"),
+        &|b| b["version"] = json!("0.36.0-rc.1"),
+        &|b| b["version"] = json!("latest"),
+        &|b| b["hooks"][1]["timeout"] = json!(99),
+        &|b| {
+            newer(b);
+            b["owner"] = json!("someone-else");
+        },
+        &|b| {
+            newer(b);
+            b["roles"] = json!(["worker"]);
+        },
+        &|b| {
+            newer(b);
+            b["hooks"][0]["command"] = json!("true");
+        },
+        &|b| {
+            newer(b);
+            b["hooks"][0]["harnesses"] = json!(["claude"]);
+        },
+        &|b| {
+            newer(b);
+            b["hooks"][0].as_object_mut().unwrap().remove("evidence");
+        },
+        &|b| {
+            newer(b);
+            b["hooks"][0]["evidence"]["max_age_seconds"] = json!(999_999);
+        },
+        &|b| {
+            newer(b);
+            b["hooks"].as_array_mut().unwrap().remove(0);
+        },
+        &|b| {
+            newer(b);
+            let again = b["hooks"][0].clone();
+            b["hooks"].as_array_mut().unwrap().push(again);
+        },
+    ];
+    for (i, edit) in refused.iter().enumerate() {
+        assert!(!check("bobbin", *edit), "bobbin case {i}");
+    }
+    assert!(!check(BUNDLE_NAME, &|b| b["version"] = json!("1.0.1")));
+    assert!(!check(BUNDLE_NAME, &|b| b["hooks"][0]["command"] = json!("true")));
+}
+#[test]
+fn missing_registration_or_a_stale_owner_report_is_drift() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = applied(temp.path());
+    owner.report["items"][0]["version"] = json!("0.36.0");
+    assert_eq!(
+        verify(&directory, &mut owner).unwrap()["hook_setup_status"],
+        "pending"
+    );
+    owner.report = full_report();
+    fs::remove_file(owner.root.join("hook-bundles/bobbin.json")).unwrap();
+    assert_eq!(
+        verify(&directory, &mut owner).unwrap()["hook_setup_status"],
+        "pending"
+    );
+}

@@ -428,7 +428,7 @@ fn existing(plan: &Plan, runner: &mut impl Runner) -> Result<Vec<Value>> {
         .clone())
 }
 /// What an absent `harnesses` field means in a registered bundle.
-const DEFAULT_HARNESSES: [&str; 3] = ["claude", "codex", "opencode"];
+pub(super) const DEFAULT_HARNESSES: [&str; 3] = ["claude", "codex", "opencode"];
 fn normalized(bundle: &Value) -> Value {
     json!({"name":bundle["name"],"version":bundle["version"],"owner":bundle["owner"],"roles":bundle["roles"],
         "hooks":bundle["hooks"].as_array().map(|rows| rows.iter().map(|r| json!({
