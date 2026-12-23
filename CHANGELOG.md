@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.17](https://github.com/intigraph/tambo/compare/v0.19.16...v0.19.17) (2026-12-23)
+
+
+### Bug Fixes
+
+* **memory:** verify memory-owned settings instead of whole shared files ([#430](https://github.com/intigraph/tambo/issues/430)) ([732159d](https://github.com/intigraph/tambo/commit/732159da6d738a6df5ecd2097028de38e62995e7))
+
 ## [0.19.16](https://github.com/intigraph/tambo/compare/v0.19.15...v0.19.16) (2026-12-23)
 
 
