@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.16](https://github.com/intigraph/tambo/compare/v0.19.15...v0.19.16) (2026-12-23)
+
+
+### Bug Fixes
+
+* **release:** skip APT notification when its token is absent ([#428](https://github.com/intigraph/tambo/issues/428)) ([febc2b0](https://github.com/intigraph/tambo/commit/febc2b0eb7a5b4f2f88a820bc066c91b797e1c70))
+
 ## [0.19.15](https://github.com/intigraph/tambo/compare/v0.19.14...v0.19.15) (2026-12-22)
 
 
