@@ -49,12 +49,16 @@ exit "$STATUS"
             return result
 
     def test_dispatch_once(self):
-        self.assertEqual(self.dispatch().returncode, 0)
+        result = self.dispatch()
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("::warning", result.stdout)
 
-    def test_missing_secret_stops_before_dispatch(self):
+    def test_missing_secret_warns_and_skips_dispatch(self):
         result = self.dispatch(token="")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("APT_DISPATCH_TOKEN", result.stderr)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("::warning ", result.stdout)
+        self.assertIn("APT_DISPATCH_TOKEN is not set", result.stdout)
+        self.assertIn("scheduled run", result.stdout)
 
     def test_dispatch_failure_propagates(self):
         self.assertEqual(self.dispatch(status=1).returncode, 1)

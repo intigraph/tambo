@@ -335,5 +335,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          : "${GH_TOKEN:?APT_DISPATCH_TOKEN is required to notify scbrown/apt}"
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning title=APT publisher not notified::APT_DISPATCH_TOKEN is not set. Skipping dispatch to scbrown/apt; its next scheduled run will pick up the release."
+            exit 0
+          fi
           gh api --method POST repos/scbrown/apt/dispatches -f event_type=release-published --silent
