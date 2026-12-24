@@ -13,31 +13,11 @@
 use std::{fs, path::Path};
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
 
 use crate::adapter::download_https;
+use crate::forge::{self, Release, ReleaseForge};
 use crate::members::Manifest;
 use crate::release_update::{checksum, hash, stable_version};
-
-#[derive(Deserialize)]
-pub(crate) struct Release {
-    pub(crate) tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    pub(crate) assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Asset {
-    pub(crate) name: String,
-}
-
-impl Release {
-    /// Exactly one asset is named `name`.
-    pub(crate) fn has(&self, name: &str) -> bool {
-        self.assets.iter().filter(|a| a.name == name).count() == 1
-    }
-}
 
 /// What a bump did.
 #[derive(Debug, PartialEq, Eq)]
@@ -77,13 +57,13 @@ pub(crate) fn version_from_tag(template: &str, tag: &str) -> Result<String> {
     Ok(version.to_owned())
 }
 
-fn release(manifest: &Manifest, tag: Option<&str>) -> Result<Release> {
-    published_release(&manifest.repo, tag)
-}
-
-/// The latest stable release of `repo`, or its release `tag`.
-pub(crate) fn published_release(repo: &str, tag: Option<&str>) -> Result<Release> {
-    let path = match tag {
+/// The latest stable release of `repo` on `forge`, or its release `tag`.
+pub(crate) fn published_release(
+    forge: &dyn ReleaseForge,
+    repo: &str,
+    tag: Option<&str>,
+) -> Result<Release> {
+    let release = match tag {
         Some(tag) => {
             if tag.is_empty()
                 || !tag
@@ -92,14 +72,10 @@ pub(crate) fn published_release(repo: &str, tag: Option<&str>) -> Result<Release
             {
                 bail!("unsafe release tag {tag:?}");
             }
-            format!("tags/{tag}")
+            forge.tagged_release(repo, tag)?
         }
-        None => "latest".to_owned(),
+        None => forge.latest_release(repo)?,
     };
-    let raw = crate::release_update::release_metadata(&format!(
-        "https://api.github.com/repos/{repo}/releases/{path}"
-    ))?;
-    let release: Release = serde_json::from_str(&raw).context("parse published release")?;
     if release.draft || release.prerelease {
         bail!("refusing draft/prerelease {}", release.tag_name);
     }
@@ -108,9 +84,23 @@ pub(crate) fn published_release(repo: &str, tag: Option<&str>) -> Result<Release
 
 /// Bump the manifest at `path` to the latest published release, or to `tag`.
 pub fn bump(path: &Path, tag: Option<&str>, probe_wrapper: Option<&Path>) -> Result<Outcome> {
+    bump_from(
+        forge::for_host(forge::DEFAULT_HOST)?,
+        path,
+        tag,
+        probe_wrapper,
+    )
+}
+
+fn bump_from(
+    forge: &dyn ReleaseForge,
+    path: &Path,
+    tag: Option<&str>,
+    probe_wrapper: Option<&Path>,
+) -> Result<Outcome> {
     let original = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let current = Manifest::parse(&original)?;
-    let release = release(&current, tag)?;
+    let release = published_release(forge, &current.repo, tag)?;
     let version = version_of(&current, &release.tag_name)?;
     let (was, now) = (
         stable_version(&current.version)
@@ -139,13 +129,10 @@ pub fn bump(path: &Path, tag: Option<&str>, probe_wrapper: Option<&Path>) -> Res
             next.sums_asset
         );
     }
-    let base = format!(
-        "https://github.com/{}/releases/download/{}",
-        next.repo, release.tag_name
-    );
+    let url = |asset: &str| forge.asset_url(&next.repo, &release.tag_name, asset);
     let scratch = tempfile::tempdir().context("create bump download directory")?;
     let sums_path = scratch.path().join(&next.sums_asset);
-    download_https(&format!("{base}/{}", next.sums_asset), &sums_path)?;
+    download_https(&url(&next.sums_asset), &sums_path)?;
     let sums = fs::read_to_string(&sums_path).context("read published sums")?;
     // The reviewed target set is the one already pinned: a bump never adds or
     // silently drops a platform.
@@ -167,7 +154,7 @@ pub fn bump(path: &Path, tag: Option<&str>, probe_wrapper: Option<&Path>) -> Res
         let published =
             checksum(&sums, &asset).with_context(|| format!("{} for {target}", next.sums_asset))?;
         let local = scratch.path().join(&asset);
-        download_https(&format!("{base}/{asset}"), &local)?;
+        download_https(&url(&asset), &local)?;
         let actual = hash(&local)?;
         if actual != published {
             bail!(
@@ -229,6 +216,7 @@ pub fn bump(path: &Path, tag: Option<&str>, probe_wrapper: Option<&Path>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::fixture::{Refused, Supported, REFUSAL};
 
     fn manifest(tag: &str) -> Manifest {
         Manifest::parse(&format!(
@@ -272,5 +260,43 @@ present = "{{marker}}"
             version_of(&manifest("v{version}"), "v2.0.0").unwrap(),
             "2.0.0"
         );
+    }
+
+    #[test]
+    fn a_published_release_is_stable_and_its_tag_safe_on_any_forge() {
+        let mut forge = Supported::new("v1.2.3", &[]);
+        for tag in [None, Some("v1.2.3")] {
+            let release = published_release(&forge, "owner/demo", tag).unwrap();
+            assert_eq!(release.tag_name, "v1.2.3");
+        }
+        // The tag is checked before the forge is asked for anything.
+        let unsafe_tag = published_release(&Refused, "owner/demo", Some("v1/../x"))
+            .unwrap_err()
+            .to_string();
+        assert!(unsafe_tag.contains("unsafe release tag"), "{unsafe_tag}");
+        forge.release.prerelease = true;
+        let prerelease = published_release(&forge, "owner/demo", None)
+            .unwrap_err()
+            .to_string();
+        assert!(prerelease.contains("draft/prerelease"), "{prerelease}");
+    }
+
+    #[test]
+    fn a_bump_reads_the_given_forge_and_a_refusal_leaves_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture-demo.toml");
+        let source = include_str!("../tests/fixtures/members/fixture-demo.toml");
+        fs::write(&path, source).unwrap();
+        let pinned = Manifest::parse(source).unwrap();
+        let current = bump_from(&Supported::new(&pinned.tag(), &[]), &path, None, None).unwrap();
+        assert_eq!(
+            current,
+            Outcome::Current {
+                version: pinned.version
+            }
+        );
+        let refused = bump_from(&Refused, &path, None, None).unwrap_err();
+        assert_eq!(refused.to_string(), REFUSAL);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
     }
 }

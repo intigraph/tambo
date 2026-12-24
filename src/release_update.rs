@@ -16,26 +16,14 @@ use std::{
 
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::{
     adapter::{adapter, checked, download_https},
     emission,
+    forge::{self, Release, ReleaseForge},
     model::{Plan, State, ToolName, ToolState},
 };
-
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
-}
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-}
 
 pub(crate) fn stable_version(raw: &str) -> Result<(u64, u64, u64)> {
     let raw = raw.strip_prefix('v').unwrap_or(raw);
@@ -480,7 +468,7 @@ pub fn update_self_pinned(
     )
 }
 
-/// GitHub owner of each published release. Tambo publishes under
+/// Repository owner of each published release. Tambo publishes under
 /// intigraph/tambo; the other tools still publish under scbrown.
 fn release_owner(tool: Option<ToolName>) -> &'static str {
     if tool.is_none() {
@@ -490,51 +478,34 @@ fn release_owner(tool: Option<ToolName>) -> &'static str {
     }
 }
 
-/// curl arguments for a GitHub release-metadata GET. GitHub answers a renamed or
-/// transferred repository with `301 Moved Permanently` and a JSON body, which
-/// `--fail` does not reject; without `--location` that body was parsed as the
-/// release and failed with "missing field `tag_name`". Follow a bounded number of
-/// HTTPS-only redirects so a rename never strands an installed updater again.
-pub(crate) fn release_metadata_args(url: &str) -> Vec<String> {
-    [
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--location",
-        "--max-redirs",
-        "3",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--max-time",
-        "30",
-        "-H",
-        "Accept: application/vnd.github+json",
-        url,
-    ]
-    .iter()
-    .map(|arg| (*arg).to_owned())
-    .collect()
-}
-
-pub(crate) fn release_metadata(url: &str) -> Result<String> {
-    let args = release_metadata_args(url);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    text("curl", &args)
-}
-
-fn release_path(tag: Option<&str>) -> Result<String> {
-    match tag {
-        None => Ok("releases/latest".into()),
-        Some(tag) => {
-            if !tag.starts_with('v') {
-                bail!("installer tag must be an exact stable v-prefixed version");
-            }
-            stable_version(tag)?;
-            Ok(format!("releases/tags/{tag}"))
+/// An explicitly requested installer tag must be an exact stable version.
+fn check_requested_tag(tag: Option<&str>) -> Result<()> {
+    if let Some(tag) = tag {
+        if !tag.starts_with('v') {
+            bail!("installer tag must be an exact stable v-prefixed version");
         }
+        stable_version(tag)?;
     }
+    Ok(())
+}
+
+/// The latest stable release of `repo` on `forge`, or exactly `requested_tag`.
+fn stable_release(
+    forge: &dyn ReleaseForge,
+    repo: &str,
+    requested_tag: Option<&str>,
+) -> Result<Release> {
+    let release = match requested_tag {
+        Some(tag) => forge.tagged_release(repo, tag)?,
+        None => forge.latest_release(repo)?,
+    };
+    if requested_tag.is_some_and(|tag| tag != release.tag_name) {
+        bail!("published metadata tag differs from requested installer release");
+    }
+    if release.draft || release.prerelease {
+        bail!("refusing draft/prerelease");
+    }
+    Ok(release)
 }
 
 fn update_binary(
@@ -545,7 +516,8 @@ fn update_binary(
     requested_tag: Option<&str>,
     expected_artifacts: Option<(&str, &str)>,
 ) -> Result<()> {
-    let endpoint = release_path(requested_tag)?;
+    check_requested_tag(requested_tag)?;
+    let forge = forge::for_host(forge::DEFAULT_HOST)?;
     if let Some((archive, binary)) = expected_artifacts {
         if requested_tag.is_none() || tool.is_some() {
             bail!("artifact binding requires an exact installer release");
@@ -579,21 +551,12 @@ fn update_binary(
         &[version_arg],
     )?;
     let installed = installed_version(&before)?;
-    let owner = release_owner(tool);
-    let raw = release_metadata(&format!(
-        "https://api.github.com/repos/{owner}/{repo}/{endpoint}"
-    ))?;
-    let release: Release = serde_json::from_str(&raw).context("parse published release")?;
-    if requested_tag.is_some_and(|tag| tag != release.tag_name) {
-        bail!("published metadata tag differs from requested installer release");
-    }
-    if release.draft || release.prerelease {
-        bail!("refusing draft/prerelease");
-    }
+    let repo = format!("{}/{repo}", release_owner(tool));
+    let release = stable_release(forge, &repo, requested_tag)?;
     let wanted = stable_version(&release.tag_name)?;
     let (_, _, archive_name, sums_name) = names(tool, &release.tag_name)?;
     for asset in [&archive_name, &sums_name] {
-        if release.assets.iter().filter(|a| &a.name == asset).count() != 1 {
+        if !release.has(asset) {
             bail!("published release lacks unique asset {asset}");
         }
     }
@@ -614,12 +577,9 @@ fn update_binary(
     let temporary = tempfile::tempdir()?;
     let archive = temporary.path().join(&archive_name);
     let sums = temporary.path().join(&sums_name);
-    let base = format!(
-        "https://github.com/{owner}/{repo}/releases/download/{}",
-        release.tag_name
-    );
-    download_https(&format!("{base}/{archive_name}"), &archive)?;
-    download_https(&format!("{base}/{sums_name}"), &sums)?;
+    let url = |asset: &str| forge.asset_url(&repo, &release.tag_name, asset);
+    download_https(&url(&archive_name), &archive)?;
+    download_https(&url(&sums_name), &sums)?;
     let archive_hash = hash(&archive)?;
     if archive_hash != checksum(&fs::read_to_string(sums)?, &archive_name)? {
         bail!("release archive SHA256 mismatch");
@@ -868,14 +828,12 @@ fn post_install_repair(installed: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::fixture::{Refused, Supported, REFUSAL};
 
     #[test]
-    fn exact_installer_tag_selects_only_its_safe_release_path() {
-        assert_eq!(release_path(None).unwrap(), "releases/latest");
-        assert_eq!(
-            release_path(Some("v0.2.1")).unwrap(),
-            "releases/tags/v0.2.1"
-        );
+    fn a_requested_installer_tag_must_be_exact_and_stable() {
+        check_requested_tag(None).unwrap();
+        check_requested_tag(Some("v0.2.1")).unwrap();
         for bad in [
             "",
             "0.2.1",
@@ -884,8 +842,22 @@ mod tests {
             "../latest",
             "v0.2.1?x=1",
         ] {
-            assert!(release_path(Some(bad)).is_err(), "{bad}");
+            assert!(check_requested_tag(Some(bad)).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_stable_release_comes_from_the_given_forge_or_is_refused() {
+        let mut forge = Supported::new("v0.2.1", &[]);
+        for tag in [None, Some("v0.2.1")] {
+            let release = stable_release(&forge, "owner/demo", tag).unwrap();
+            assert_eq!(release.tag_name, "v0.2.1");
+            let refused = stable_release(&Refused, "owner/demo", tag).unwrap_err();
+            assert_eq!(refused.to_string(), REFUSAL);
+        }
+        forge.release.draft = true;
+        let draft = stable_release(&forge, "owner/demo", None).unwrap_err();
+        assert_eq!(draft.to_string(), "refusing draft/prerelease");
     }
 
     #[test]
@@ -905,22 +877,11 @@ mod tests {
         assert_eq!(behind_reviewed("bobbin", "bobbin 0.16.2"), None);
     }
     #[test]
-    fn self_update_reads_intigraph_tambo_and_follows_renames() {
+    fn self_update_reads_intigraph_tambo() {
         assert_eq!(release_owner(None), "intigraph");
         assert_eq!(release_owner(Some(ToolName::Bobbin)), "scbrown");
         let (repo, ..) = names_for_platform(None, "v0.6.3", "macos", "aarch64").unwrap();
         assert_eq!(format!("{}/{repo}", release_owner(None)), "intigraph/tambo");
-        let args =
-            release_metadata_args("https://api.github.com/repos/scbrown/tambo/releases/latest");
-        for flag in ["--location", "--fail", "--max-redirs"] {
-            assert!(args.iter().any(|a| a == flag), "{flag}");
-        }
-        let redir = args.iter().position(|a| a == "--proto-redir").unwrap();
-        assert_eq!(args[redir + 1], "=https");
-        assert_eq!(
-            args.last().unwrap(),
-            "https://api.github.com/repos/scbrown/tambo/releases/latest"
-        );
     }
 
     #[test]

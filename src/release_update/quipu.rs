@@ -3,7 +3,11 @@
 //! Paired Quipu artifacts, pinned at review time, with one durable transaction.
 use super::*;
 use crate::model::QuipuFlavor;
+use serde::Deserialize;
 use std::collections::BTreeMap;
+
+/// The repository the reviewed pair is published from.
+const REPO: &str = "scbrown/quipu";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +133,15 @@ fn extract_pair(archive: &Path, directory: &Path) -> Result<[PathBuf; 2]> {
     Ok(paths.try_into().unwrap())
 }
 
+/// The stable release published for exactly the reviewed `tag`.
+fn reviewed_release(forge: &dyn ReleaseForge, tag: &str) -> Result<Release> {
+    let release = forge.tagged_release(REPO, tag)?;
+    if release.tag_name != tag || release.draft || release.prerelease {
+        bail!("Quipu publication is not the reviewed stable release");
+    }
+    Ok(release)
+}
+
 fn update_at(plan: &Plan, state_path: &Path, check: bool, pin: &Pin) -> Result<()> {
     plan.validate()?;
     if plan.external_quipu
@@ -158,15 +171,10 @@ fn update_at(plan: &Plan, state_path: &Path, check: bool, pin: &Pin) -> Result<(
     let tag = format!("quipu-ai-v{}", pin.version);
     let archive_name = format!("quipu-{tag}-{target}.tar.gz");
     let sums_name = format!("{archive_name}.sha256");
-    let raw = super::release_metadata(&format!(
-        "https://api.github.com/repos/scbrown/quipu/releases/tags/{tag}"
-    ))?;
-    let release: Release = serde_json::from_str(&raw)?;
-    if release.tag_name != tag || release.draft || release.prerelease {
-        bail!("Quipu publication is not the reviewed stable release");
-    }
+    let forge = forge::for_host(forge::DEFAULT_HOST)?;
+    let release = reviewed_release(forge, &tag)?;
     for name in [&archive_name, &sums_name] {
-        if release.assets.iter().filter(|a| &a.name == name).count() != 1 {
+        if !release.has(name) {
             bail!("Quipu publication lacks unique asset {name}");
         }
     }
@@ -177,9 +185,8 @@ fn update_at(plan: &Plan, state_path: &Path, check: bool, pin: &Pin) -> Result<(
     let scratch = tempfile::tempdir()?;
     let archive = scratch.path().join(&archive_name);
     let sums = scratch.path().join(&sums_name);
-    let base = format!("https://github.com/scbrown/quipu/releases/download/{tag}");
-    download_https(&format!("{base}/{archive_name}"), &archive)?;
-    download_https(&format!("{base}/{sums_name}"), &sums)?;
+    download_https(&forge.asset_url(REPO, &tag, &archive_name), &archive)?;
+    download_https(&forge.asset_url(REPO, &tag, &sums_name), &sums)?;
     if hash(&archive)? != digest || checksum(&fs::read_to_string(sums)?, &archive_name)? != digest {
         bail!("Quipu release SHA256 differs from reviewed pin");
     }
@@ -304,7 +311,23 @@ fn update_at(plan: &Plan, state_path: &Path, check: bool, pin: &Pin) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::fixture::{Refused, Supported, REFUSAL};
     use std::{os::unix::fs::PermissionsExt, process::Command};
+
+    #[test]
+    fn the_reviewed_release_comes_from_the_given_forge_or_is_refused() {
+        let tag = "quipu-ai-v0.12.0";
+        let mut forge = Supported::new(tag, &[]);
+        assert_eq!(reviewed_release(&forge, tag).unwrap().tag_name, tag);
+        let refused = reviewed_release(&Refused, tag).unwrap_err();
+        assert_eq!(refused.to_string(), REFUSAL);
+        forge.release.prerelease = true;
+        let prerelease = reviewed_release(&forge, tag).unwrap_err().to_string();
+        assert!(
+            prerelease.contains("not the reviewed stable release"),
+            "{prerelease}"
+        );
+    }
 
     #[test]
     fn unified_archive_keeps_the_server_as_an_exact_relative_alias() {
