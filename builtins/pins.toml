@@ -56,10 +56,10 @@ revision = "0c8ac2ad9f86e6f6bc972dd079aea8ed5ba40861"
 [camayoc]
 repo = "intigraph/camayoc"
 tag = "v{version}"
-version = "0.1.17"
-revision = "2333aa5d919171c2ef83e3b7193f2dcafd0ee90c"
+version = "0.1.20"
+revision = "05040161ac1edcd86ae39dec4423f9ea3f80ffd7"
 asset = "camayoc-{tag}.tar.gz"
 sums_asset = "SHA256SUMS"
 
 [camayoc.sha256]
-any = "43c87e50cd9fef91c98a6936c7a006faeff231791800a62a72124cda7b69d75b"
+any = "8b97b26e89572c712bba663c11a41d60eadad779c19885f277b7d0cc69df1284"
