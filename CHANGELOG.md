@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.19](https://github.com/intigraph/tambo/compare/v0.19.18...v0.19.19) (2026-12-24)
+
+
+### Bug Fixes
+
+* **check-updates:** compare Quipu with the reviewed pin ([#441](https://github.com/intigraph/tambo/issues/441)) ([98250b8](https://github.com/intigraph/tambo/commit/98250b88b486d03a6b112332377f54745e1a1022))
+
 ## [0.19.18](https://github.com/intigraph/tambo/compare/v0.19.17...v0.19.18) (2026-12-24)
 
 
