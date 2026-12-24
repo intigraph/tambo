@@ -5,7 +5,7 @@
 name = "seeds"
 kind = "rust-release"
 repo = "scbrown/seeds"
-version = "0.44.10"
+version = "0.47.2"
 tag = "seeds-ai-v{version}"
 asset = "sd-{tag}-{target}.tar.gz"
 version_argv = ["--version"]
@@ -13,10 +13,10 @@ sums_asset = "SHA256SUMS.txt"
 profiles = ["crew", "everything"]
 
 [sha256]
-aarch64-apple-darwin = "c6dc05077ed97cdc65823b66a416d3a6c505588b9d8c52b2c3b20f899f7e5eec"
-aarch64-unknown-linux-gnu = "df25dc53b362c1ca9abfabee934975989abb6cb1036022fdfa9c4926b14822a6"
-x86_64-apple-darwin = "b4f3cf5385c1fdd16a7a243ecdd96725e99f8d56388954d3b38b634ef7747621"
-x86_64-unknown-linux-gnu = "0bc63f9fa81402c1cdf1515335d2d4670cfda17773153b7d7e32eb2c90a67e9d"
+aarch64-apple-darwin = "c5fc0251a00c92a22766240b033327c8ad3aae6f24cfb04d4b811df9ae652538"
+aarch64-unknown-linux-gnu = "452c24ccd619b133e774d6c03db33534ac5523c6cb2a0404209b8217ed9e8d81"
+x86_64-apple-darwin = "197ba92e0153c85d566e7bc967e4c12ae8bd0a40ab00b538fc6d7aeff22b2f3e"
+x86_64-unknown-linux-gnu = "5012e81cec89a37f88a01f6f0a7b1cb114e123714f64a19141630300851f5262"
 
 # `sd` also names chmln/sd (find and replace). Identity is the --help text, which
 # released Seeds editions carry one of the explicit identities below,
