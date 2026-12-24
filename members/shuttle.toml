@@ -8,7 +8,7 @@
 name = "shuttle"
 kind = "python-wheel"
 repo = "intigraph/shuttle"
-version = "0.13.2"
+version = "0.13.5"
 tag = "v{version}"
 asset = "shuttle-{version}-py3-none-any.whl"
 version_argv = ["version"]
@@ -17,7 +17,7 @@ prerequisites = ["python3"]
 profiles = ["crew", "everything"]
 
 [sha256]
-any = "4b97373d57520aa0c861ab552b13e94c1a69498d96a9aa31add68526e1388a96"
+any = "240895d88c4f81486a2ae682d80c226c516e1e6c6d2ec377e3ee94cc3d4e2980"
 
 # Every released shuttle (0.2.0 onward) prints this line in --help.
 [[programs]]
