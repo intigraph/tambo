@@ -137,14 +137,37 @@ fn installed_version(json: &[u8], formula: &str) -> Option<String> {
     if entry.get("tap")?.as_str()? != STACK_TAP {
         return None;
     }
-    let version = entry
-        .get("installed")?
-        .as_array()?
-        .first()?
-        .get("version")?
-        .as_str()?;
+    let version = active_keg(entry)?;
     // Homebrew marks rebuilds as `<version>_<n>`; the pin names the upstream.
     Some(version.split('_').next()?.to_owned())
+}
+
+/// The version, with any `_<n>` rebuild suffix, of the keg that stands for this
+/// formula entry: the linked one, which is what PATH runs, even when a newer
+/// keg is installed. Without a usable `linked_keg` it is the highest installed
+/// version. Brew lists kegs oldest first and keeps old ones until cleanup, so
+/// position never decides. `None` when nothing is installed or a receipt has
+/// no version.
+fn active_keg(entry: &serde_json::Value) -> Option<&str> {
+    let kegs = entry
+        .get("installed")?
+        .as_array()?
+        .iter()
+        .map(|receipt| receipt.get("version")?.as_str().filter(|v| !v.is_empty()))
+        .collect::<Option<Vec<_>>>()?;
+    let linked = entry.get("linked_keg").and_then(serde_json::Value::as_str);
+    kegs.iter()
+        .copied()
+        .find(|keg| Some(*keg) == linked)
+        .or_else(|| kegs.into_iter().max_by_key(|keg| keg_order(keg)))
+}
+
+/// Sort key for a keg version: numeric parts, then the rebuild number. A
+/// version that is not dotted numbers (`HEAD-<sha>`) sorts below every release.
+fn keg_order(keg: &str) -> (Option<Vec<u64>>, u64) {
+    let (upstream, rebuild) = keg.split_once('_').unwrap_or((keg, "0"));
+    let parts = upstream.split('.').map(|part| part.parse().ok()).collect();
+    (parts, rebuild.parse().unwrap_or(0))
 }
 
 /// The brew receipt for a member tool installed from the stack tap.
@@ -214,20 +237,16 @@ fn channel_from_json(bytes: &[u8], formula: &str) -> anyhow::Result<Option<BrewC
         .get("pinned")
         .and_then(serde_json::Value::as_bool)
         .context("brew formula pin status")?;
-    let installed = entry
+    let receipts = entry
         .get("installed")
         .and_then(serde_json::Value::as_array)
-        .context("brew installed receipt list")?
-        .first()
-        .map(|receipt| {
-            receipt
-                .get("version")
-                .and_then(serde_json::Value::as_str)
-                .filter(|v| !v.is_empty())
-                .map(|v| v.split('_').next().unwrap_or(v).to_owned())
-                .context("brew installed version")
-        })
-        .transpose()?;
+        .context("brew installed receipt list")?;
+    let installed = if receipts.is_empty() {
+        None
+    } else {
+        let keg = active_keg(entry).context("brew installed version")?;
+        Some(keg.split('_').next().unwrap_or(keg).to_owned())
+    };
     let unlinked = installed.is_some()
         && entry
             .get("linked_keg")
@@ -387,12 +406,8 @@ fn link_state(json: &[u8], formula: &str) -> Option<(Option<String>, Option<Stri
     let entry = info.get("formulae")?.as_array()?.iter().find(|entry| {
         entry.get("full_name").and_then(serde_json::Value::as_str) == Some(wanted.as_str())
     })?;
-    let installed = entry
-        .get("installed")?
-        .as_array()?
-        .first()
-        .and_then(|receipt| receipt.get("version")?.as_str())
-        .map(str::to_owned);
+    entry.get("installed")?.as_array()?;
+    let installed = active_keg(entry).map(str::to_owned);
     let linked = entry
         .get("linked_keg")
         .and_then(serde_json::Value::as_str)
@@ -486,6 +501,79 @@ mod tests {
     }
 
     use super::*;
+
+    /// One stack formula with several kegs. `linked` is the raw `linked_keg`
+    /// value; `None` leaves the key out, as an older brew does.
+    fn kegs(installed: &[&str], linked: Option<serde_json::Value>) -> Vec<u8> {
+        let mut formula = entry("scbrown/tap/seeds", "scbrown/tap", installed);
+        formula["pinned"] = false.into();
+        formula["versions"] = serde_json::json!({"stable": "0.44.3"});
+        if let Some(linked) = linked {
+            formula["linked_keg"] = linked;
+        }
+        info(vec![formula])
+    }
+
+    #[test]
+    fn several_kegs_read_the_linked_one_else_the_highest() {
+        let null = || Some(serde_json::Value::Null);
+        for (case, installed, linked, expected) in [
+            (
+                "linked newer",
+                &["0.30.2", "0.44.3"][..],
+                Some("0.44.3".into()),
+                "0.44.3",
+            ),
+            (
+                "linked older",
+                &["0.30.2", "0.44.3"],
+                Some("0.30.2".into()),
+                "0.30.2",
+            ),
+            ("unlinked", &["0.30.2", "0.44.3"], null(), "0.44.3"),
+            ("no linked_keg key", &["0.30.2", "0.44.3"], None, "0.44.3"),
+            ("newest listed first", &["0.44.3", "0.30.2"], None, "0.44.3"),
+            ("numeric, not text", &["0.9.0", "0.10.0"], null(), "0.10.0"),
+            (
+                "HEAD is not a release",
+                &["0.44.3", "HEAD-1a2b3c4"],
+                null(),
+                "0.44.3",
+            ),
+            (
+                "linked keg has no receipt",
+                &["0.30.2", "0.44.3"],
+                Some("0.50.0".into()),
+                "0.44.3",
+            ),
+        ] {
+            let json = kegs(installed, linked);
+            assert_eq!(
+                installed_version(&json, "seeds").as_deref(),
+                Some(expected),
+                "receipt: {case}"
+            );
+            let channel = channel_from_json(&json, "seeds").unwrap().unwrap();
+            assert_eq!(
+                channel.installed.as_deref(),
+                Some(expected),
+                "channel: {case}"
+            );
+            let (keg, _) = link_state(&json, "seeds").unwrap();
+            assert_eq!(keg.as_deref(), Some(expected), "link state: {case}");
+        }
+    }
+
+    #[test]
+    fn rebuilt_kegs_order_by_rebuild_and_match_the_linked_keg() {
+        let json = kegs(&["0.44.3_2", "0.44.3_10"], Some(serde_json::Value::Null));
+        let (keg, linked) = link_state(&json, "seeds").unwrap();
+        assert_eq!((keg.as_deref(), linked), (Some("0.44.3_10"), None));
+        assert_eq!(installed_version(&json, "seeds").as_deref(), Some("0.44.3"));
+
+        let json = kegs(&["0.30.2_1", "0.44.3"], Some("0.30.2_1".into()));
+        assert_eq!(installed_version(&json, "seeds").as_deref(), Some("0.30.2"));
+    }
 
     #[test]
     fn debian_revision_and_epoch_are_not_part_of_the_pinned_version() {

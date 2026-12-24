@@ -1026,6 +1026,59 @@ exit 1"#;
 }
 
 #[test]
+fn an_old_brew_keg_kept_after_an_upgrade_is_not_the_installed_version() {
+    // Brew keeps the old keg until `brew cleanup` and lists it first. Both the
+    // delivery check and `check-updates` must read the linked keg.
+    let brew_body = r#"echo "$*" >> "$HOME/brew.log"
+kegs='{"version":"0.20.0"}'; linked=0.20.0
+if [ -f "$HOME/upgraded" ]; then kegs="$kegs,{\"version\":\"@BOBBIN@\"}"; linked=@BOBBIN@; fi
+case "$*" in
+ "update --quiet") exit 0;;
+ "info --json=v2 scbrown/tap/bobbin")
+   printf '{"formulae":[{"full_name":"scbrown/tap/bobbin","tap":"scbrown/tap","pinned":false,"linked_keg":"%s","versions":{"stable":"@BOBBIN@"},"installed":[%s]}]}' "$linked" "$kegs"; exit 0;;
+ "upgrade scbrown/tap/bobbin") touch "$HOME/upgraded"; exit 0;;
+ info*) printf '{"formulae":[]}'; exit 0;;
+esac
+exit 2"#;
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root.path(), &bin);
+    command(root.path(), &bin)
+        .args(["plan", "--profile", "retrieval"])
+        .assert()
+        .success();
+    fake_tool(root.path(), "brew", brew_body);
+    let run = |verb: &str| {
+        let out = command(root.path(), &bin)
+            .env("CABOODLE_BREW", root.path().join("brew"))
+            .arg(verb)
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let before = run("check-updates");
+    assert!(before.contains("bobbin: behind reviewed pin"), "{before}");
+    let update = run("update");
+    assert!(
+        update
+            .contains(p("bobbin: delivered by brew (scbrown/tap @BOBBIN@) and verified").as_str()),
+        "{update}"
+    );
+    let after = run("check-updates");
+    assert!(
+        after.contains(
+            p("bobbin: current (package-owned: brew scbrown/tap/bobbin @BOBBIN@;").as_str()
+        ),
+        "{after}"
+    );
+}
+
+#[test]
 fn check_updates_reads_quipu_from_cargo_home_before_a_shadowing_path() {
     let root = tempfile::tempdir().unwrap();
     let bin = root.path().join("bin");
