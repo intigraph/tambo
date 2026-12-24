@@ -23,7 +23,8 @@ use anyhow::{bail, Context, Result};
 
 use crate::adapter::download_https;
 use crate::builtin_pins::{parse, BuiltinPin};
-use crate::member_bump::{published_release, version_from_tag, Release};
+use crate::forge::{self, Release, ReleaseForge};
+use crate::member_bump::{published_release, version_from_tag};
 use crate::release_update::{checksum, hash, stable_version};
 
 /// What a bump did.
@@ -64,27 +65,20 @@ fn safe_ref(tag: &str) -> Result<()> {
 }
 
 /// The commit the release tag points at.
-fn tag_commit(repo: &str, tag: &str) -> Result<String> {
+fn tag_commit(forge: &dyn ReleaseForge, repo: &str, tag: &str) -> Result<String> {
     safe_ref(tag)?;
-    let raw = crate::release_update::release_metadata(&format!(
-        "https://api.github.com/repos/{repo}/commits/{tag}"
-    ))?;
-    let value: serde_json::Value = serde_json::from_str(&raw).context("parse tag commit")?;
-    let sha = value
-        .get("sha")
-        .and_then(serde_json::Value::as_str)
-        .context("tag commit has no sha")?;
+    let sha = forge.tag_commit(repo, tag)?;
     if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("tag {tag} resolves to a malformed commit id");
     }
-    Ok(sha.to_owned())
+    Ok(sha)
 }
 
 /// Download `asset` and require it to hash to its line in `sums_asset`.
 fn verified_asset(
     tool: &str,
     release: &Release,
-    base: &str,
+    url: &dyn Fn(&str) -> String,
     asset: &str,
     sums_asset: &str,
     dir: &Path,
@@ -98,11 +92,11 @@ fn verified_asset(
         }
     }
     let sums_path = dir.join(format!("{asset}.sums"));
-    download_https(&format!("{base}/{sums_asset}"), &sums_path)?;
+    download_https(&url(sums_asset), &sums_path)?;
     let sums = fs::read_to_string(&sums_path).context("read published sums")?;
     let published = checksum(&sums, asset).with_context(|| format!("{sums_asset} for {asset}"))?;
     let local = dir.join(asset);
-    download_https(&format!("{base}/{asset}"), &local)?;
+    download_https(&url(asset), &local)?;
     let actual = hash(&local)?;
     if actual != published {
         bail!("{tool}: {asset} hashes to {actual} but {sums_asset} publishes {published}; refusing to record either");
@@ -164,6 +158,22 @@ pub fn bump(
     tag: Option<&str>,
     probe_wrapper: Option<&Path>,
 ) -> Result<Outcome> {
+    bump_from(
+        forge::for_host(forge::DEFAULT_HOST)?,
+        path,
+        tool,
+        tag,
+        probe_wrapper,
+    )
+}
+
+fn bump_from(
+    forge: &dyn ReleaseForge,
+    path: &Path,
+    tool: &str,
+    tag: Option<&str>,
+    probe_wrapper: Option<&Path>,
+) -> Result<Outcome> {
     let original = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let pins = parse(&original)?;
     let current = pins
@@ -172,7 +182,7 @@ pub fn bump(
     if let Some(tag) = tag {
         safe_ref(tag)?;
     }
-    let release = published_release(&current.repo, tag)?;
+    let release = published_release(forge, &current.repo, tag)?;
     let version = version_from_tag(&current.tag, &release.tag_name)?;
     let (was, now) = (stable_version(&current.version)?, stable_version(&version)?);
     if now == was {
@@ -187,14 +197,11 @@ pub fn bump(
     }
     let mut next: BuiltinPin = current.clone();
     next.version.clone_from(&version);
-    let base = format!(
-        "https://github.com/{}/releases/download/{}",
-        next.repo, release.tag_name
-    );
+    let url = |asset: &str| forge.asset_url(&current.repo, &release.tag_name, asset);
     let scratch = tempfile::tempdir().context("create bump download directory")?;
 
     let revision = match &current.revision {
-        Some(_) => Some(tag_commit(&next.repo, &release.tag_name)?),
+        Some(_) => Some(tag_commit(forge, &next.repo, &release.tag_name)?),
         None => None,
     };
     next.revision.clone_from(&revision);
@@ -215,7 +222,7 @@ pub fn bump(
         for target in current.sha256.keys() {
             let name = next.fill(asset, target);
             let (local, published) =
-                verified_asset(tool, &release, &base, &name, sums_asset, scratch.path())?;
+                verified_asset(tool, &release, &url, &name, sums_asset, scratch.path())?;
             if Some(target.as_str()) == host {
                 let program = next.program.as_deref().context("program")?;
                 prove(tool, program, &local, &version, probe_wrapper)?;
@@ -227,8 +234,7 @@ pub fn bump(
     if let (Some(probe), Some(host)) = (&next.probe, host) {
         let asset = next.fill(&probe.asset, host);
         let sums_asset = probe.sums_asset.replace("{asset}", &asset);
-        let (local, _) =
-            verified_asset(tool, &release, &base, &asset, &sums_asset, scratch.path())?;
+        let (local, _) = verified_asset(tool, &release, &url, &asset, &sums_asset, scratch.path())?;
         let program = next.program.as_deref().context("program")?;
         prove(tool, program, &local, &version, probe_wrapper)?;
         proved = true;
@@ -286,6 +292,46 @@ pub fn bump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::fixture::{Refused, Supported, REFUSAL};
+
+    #[test]
+    fn a_bump_reads_the_given_forge_and_a_refusal_leaves_the_pins() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pins.toml");
+        fs::write(&path, crate::builtin_pins::SOURCE).unwrap();
+        let pins = parse(crate::builtin_pins::SOURCE).unwrap();
+        let pin = &pins["bobbin"];
+        let tag = pin.tag.replace("{version}", &pin.version);
+        let current = bump_from(&Supported::new(&tag, &[]), &path, "bobbin", None, None).unwrap();
+        assert_eq!(
+            current,
+            Outcome::Current {
+                version: pin.version.clone()
+            }
+        );
+        let refused = bump_from(&Refused, &path, "bobbin", None, None).unwrap_err();
+        assert_eq!(refused.to_string(), REFUSAL);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            crate::builtin_pins::SOURCE
+        );
+    }
+
+    #[test]
+    fn a_tag_commit_must_be_a_full_id_on_any_forge() {
+        let mut forge = Supported::new("v1.2.3", &[]);
+        assert_eq!(
+            tag_commit(&forge, "owner/demo", "v1.2.3").unwrap(),
+            "a".repeat(40)
+        );
+        forge.commit = "abc".into();
+        let short = tag_commit(&forge, "owner/demo", "v1.2.3")
+            .unwrap_err()
+            .to_string();
+        assert!(short.contains("malformed commit id"), "{short}");
+        let refused = tag_commit(&Refused, "owner/demo", "v1.2.3").unwrap_err();
+        assert_eq!(refused.to_string(), REFUSAL);
+    }
 
     #[test]
     fn an_unknown_tool_or_unsafe_tag_is_refused_before_any_network() {

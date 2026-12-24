@@ -13,6 +13,8 @@ pub mod embedding;
 pub mod emission;
 pub mod engine;
 #[cfg(unix)]
+mod forge;
+#[cfg(unix)]
 pub mod harness_hooks;
 pub mod hook_bundles;
 pub mod interview;
