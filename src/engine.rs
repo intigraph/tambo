@@ -585,6 +585,37 @@ pub(crate) fn reviewed_drift_status(installed: &str, desired: &str) -> &'static 
     }
 }
 
+/// How `check-updates` reports the managed Quipu pair against the reviewed pin;
+/// `None` is current. Reporting only: `Adapter::is_current` keeps accepting any
+/// Quipu above the compatibility minimum, so apply, doctor and update do not
+/// replace a compatible copy.
+fn quipu_pin_drift(installed: &str, reviewed: &str) -> Option<&'static str> {
+    use crate::release_update::behind_reviewed;
+    const DRIFT: Option<&str> = Some("version drift; review required");
+    let (Some((client, server)), Some((reviewed_client, reviewed_server))) =
+        (installed.split_once("; "), reviewed.split_once("; "))
+    else {
+        return DRIFT;
+    };
+    // (older, newer) for one binary; `None` when a version cannot be compared.
+    let compare =
+        |found: &str, pin: &str| Some((behind_reviewed(found, pin)?, behind_reviewed(pin, found)?));
+    match (
+        compare(client, reviewed_client),
+        compare(server, reviewed_server),
+        compare(client, server),
+    ) {
+        (Some((false, false)), Some((false, false)), _) => None,
+        (Some((true, _)), Some((true, _)), Some((false, false))) => {
+            Some("behind reviewed pin; `tambo update` keeps this compatible version")
+        }
+        (Some((_, true)), Some((_, true)), Some((false, false))) => {
+            Some("ahead of reviewed pin; downgrade refused")
+        }
+        _ => DRIFT,
+    }
+}
+
 /// A tool whose binary a package manager owns is judged by its package receipt
 /// and never installed by Tambo (aegis-6f1, option A): the package lane is
 /// its only writer. Returns the line to print and whether it is current.
@@ -789,6 +820,15 @@ pub fn check_updates(plan: &Plan) -> Result<bool> {
             continue;
         }
         match adapter.version() {
+            Ok(installed) if name == crate::model::ToolName::Quipu => {
+                match quipu_pin_drift(&installed, &desired) {
+                    None => println!("quipu: current ({installed})"),
+                    Some(verdict) => {
+                        current = false;
+                        println!("quipu: {verdict} (installed: {installed}; reviewed: {desired})");
+                    }
+                }
+            }
             Ok(installed) if adapter.is_current(&installed) => {
                 println!("{}: current ({installed})", name.as_str());
             }
@@ -1014,7 +1054,7 @@ pub fn provision_quipu_credential(source: &Path, server: &str) -> Result<()> {
 
 #[cfg(test)]
 mod convergence_tests {
-    use super::{decide_convergence, reviewed_drift_status, Convergence};
+    use super::{decide_convergence, quipu_pin_drift, reviewed_drift_status, Convergence};
 
     const REVIEWED: &str = "bobbin 0.16.2";
 
@@ -1034,6 +1074,38 @@ mod convergence_tests {
                 "version drift; review required"
             );
         }
+    }
+
+    #[test]
+    fn quipu_pair_is_reported_against_the_reviewed_pin() {
+        let pin = "quipu 0.19.27; quipu-server 0.19.27";
+        let behind = Some("behind reviewed pin; `tambo update` keeps this compatible version");
+        let ahead = Some("ahead of reviewed pin; downgrade refused");
+        let drift = Some("version drift; review required");
+        for (client, server, verdict) in [
+            ("0.3.27", "0.3.27", behind),
+            ("0.19.26", "0.19.26", behind),
+            ("0.19.27", "0.19.27", None),
+            ("0.19.28", "0.19.28", ahead),
+            ("1.0.0", "1.0.0", ahead),
+            ("0.19.27", "0.19.26", drift),
+            ("0.19.26", "0.19.27", drift),
+            ("0.19.28", "0.19.27", drift),
+            ("0.19.26", "0.19.28", drift),
+            ("0.19.25", "0.19.26", drift),
+            ("0.19.28", "0.20.0", drift),
+            ("dev", "0.19.27", drift),
+            ("0.19.27", "0.19.27-rc1", drift),
+        ] {
+            let installed = format!("quipu {client}; quipu-server {server}");
+            assert_eq!(quipu_pin_drift(&installed, pin), verdict, "{installed}");
+            // The feature flavor is not part of the version comparison.
+            assert_eq!(
+                quipu_pin_drift(&installed, &format!("{pin} (+lancedb)")),
+                verdict
+            );
+        }
+        assert_eq!(quipu_pin_drift("quipu 0.19.27", pin), drift);
     }
 
     #[test]

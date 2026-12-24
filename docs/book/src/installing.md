@@ -323,6 +323,10 @@ older than the reviewed pin. A newer version is reported as ahead of the pin;
 an unparseable or same-version identity mismatch is reported as version drift.
 These reports remain nonzero because the installation differs from the review.
 `tambo update` refuses a reviewed-pin downgrade before replacing the tool.
+For the Quipu that Tambo installed, both `quipu` and `quipu-server` are compared
+with the pin, and two different versions are reported as drift. `tambo update`
+keeps any Quipu above the compatibility minimum, so it does not replace one that
+is reported as behind.
 There is no `--allow-downgrade` escape: a deliberate rollback requires a separately
 reviewed installation, rather than a normal stack update.
 

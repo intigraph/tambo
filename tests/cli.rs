@@ -21,6 +21,7 @@ fn p(text: &str) -> String {
         .replace("@DP_TAG@", &format!("v{}", get("desire-path", "version")))
         .replace("@DP_REV7@", &dp_rev[..7])
         .replace("@DP@", &get("desire-path", "version"))
+        .replace("@QUIPU@", &get("quipu", "version"))
         .replace("@BOBBIN@", &get("bobbin", "version"))
         .replace("@YUPANA@", &get("yupana", "version"));
     // `@BOBBIN_NEXT@`: the next patch release after the bobbin pin.
@@ -191,7 +192,7 @@ fn install_fakes(root: &Path, bin: &Path) {
         bin,
         "quipu",
         r#"
-if [ "${1:-}" = "--version" ]; then echo 'quipu 0.3.27'; exit 0; fi
+if [ "${1:-}" = "--version" ]; then echo 'quipu @QUIPU@'; exit 0; fi
 if [ "${1:-}" = "import" ]; then
   printf '%s\n' "$*" >> "$FAKE_QUIPU_IMPORT_LOG"
   if [ "${FAKE_QUIPU_IMPORT_MODE:-}" = quarantined ]; then
@@ -254,7 +255,7 @@ exit 2
     fake_tool(
         bin,
         "quipu-server",
-        "if [ \"${1:-}\" = --version ]; then echo 'quipu-server 0.3.27'; exit 0; fi\nexit 2",
+        "if [ \"${1:-}\" = --version ]; then echo 'quipu-server @QUIPU@'; exit 0; fi\nexit 2",
     );
     fake_tool(
         bin,
@@ -1099,12 +1100,12 @@ fn check_updates_reads_quipu_from_cargo_home_before_a_shadowing_path() {
     fake_tool(
         &cargo_bin,
         "quipu",
-        "if [ \"${1:-}\" = --version ]; then echo 'quipu 0.3.27'; exit 0; fi\nexit 2",
+        "if [ \"${1:-}\" = --version ]; then echo 'quipu @QUIPU@'; exit 0; fi\nexit 2",
     );
     fake_tool(
         &cargo_bin,
         "quipu-server",
-        "if [ \"${1:-}\" = --version ]; then echo 'quipu-server 0.3.27'; exit 0; fi\nexit 2",
+        "if [ \"${1:-}\" = --version ]; then echo 'quipu-server @QUIPU@'; exit 0; fi\nexit 2",
     );
 
     command(root.path(), &bin)
@@ -1118,7 +1119,95 @@ fn check_updates_reads_quipu_from_cargo_home_before_a_shadowing_path() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "quipu: current (quipu 0.3.27; quipu-server 0.3.27)",
+            p("quipu: current (quipu @QUIPU@; quipu-server @QUIPU@)").as_str(),
+        ));
+}
+
+/// `check-updates` judges both managed Quipu binaries by the reviewed pin, not
+/// by the compatibility minimum, and leaves the binaries and state alone.
+#[test]
+fn check_updates_compares_both_quipu_binaries_with_the_reviewed_pin() {
+    let behind = "quipu: behind reviewed pin; `tambo update` keeps this compatible version";
+    let ahead = "quipu: ahead of reviewed pin; downgrade refused";
+    let drift = "quipu: version drift; review required";
+    let cases = [
+        ("0.3.27", "0.3.27", Some(behind)),
+        ("@QUIPU@", "@QUIPU@", None),
+        ("999.0.0", "999.0.0", Some(ahead)),
+        ("0.3.27", "@QUIPU@", Some(drift)),
+        ("@QUIPU@", "0.3.27", Some(drift)),
+        ("999.0.0", "@QUIPU@", Some(drift)),
+    ];
+    for (client, server, problem) in cases {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        let cargo_bin = root.path().join("cargo/bin");
+        fs::create_dir(&bin).unwrap();
+        fs::create_dir_all(&cargo_bin).unwrap();
+        install_fakes(root.path(), &bin);
+        // The selected copy is the managed one; PATH runs the reviewed release.
+        fake_tool(&cargo_bin, "quipu", &format!("echo 'quipu {client}'"));
+        fake_tool(
+            &cargo_bin,
+            "quipu-server",
+            &format!("echo 'quipu-server {server}'"),
+        );
+        let bytes =
+            || ["quipu", "quipu-server"].map(|name| fs::read(cargo_bin.join(name)).unwrap());
+        let before = bytes();
+        let run = |arg: &[&str]| {
+            command(root.path(), &bin)
+                .env("CARGO_HOME", root.path().join("cargo"))
+                .args(arg)
+                .assert()
+        };
+        run(&["plan", "--profile", "kg"]).success();
+        let identity = p(&format!("quipu {client}; quipu-server {server}"));
+        let checked = run(&["check-updates"]);
+        match problem {
+            None => checked.success().stdout(predicate::str::contains(format!(
+                "quipu: current ({identity})"
+            ))),
+            Some(problem) => checked
+                .failure()
+                .stdout(predicate::str::contains(format!(
+                    "{problem} (installed: {identity}; reviewed: {})",
+                    p("quipu @QUIPU@; quipu-server @QUIPU@")
+                )))
+                .stdout(predicate::str::contains("quipu: current").not()),
+        };
+        // Reporting writes no install state.
+        assert!(fs::read_dir(root.path()).unwrap().all(|entry| !entry
+            .unwrap()
+            .path()
+            .join("state.json")
+            .exists()));
+        // Convergence is unchanged: `update` still keeps a compatible Quipu.
+        run(&["update"])
+            .success()
+            .stdout(predicate::str::contains("quipu: current"));
+        assert_eq!(bytes(), before, "{client}/{server}");
+    }
+}
+
+/// The compatibility minimum is a separate refusal and stays where it was.
+#[test]
+fn check_updates_still_refuses_quipu_below_the_compatibility_minimum() {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root.path(), &bin);
+    fake_tool(&bin, "quipu", "echo 'quipu 0.3.26'");
+    command(root.path(), &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    command(root.path(), &bin)
+        .arg("check-updates")
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "quipu: missing or unreadable (quipu 0.3.26 is too old; Tambo requires at least 0.3.27)",
         ));
 }
 
@@ -4776,7 +4865,7 @@ fn brew_quipu_installs_a_missing_path_pair_before_binding_it() {
     ] {
         let body = fs::read_to_string(bin.join(program))
             .unwrap()
-            .replace("0.3.27", "0.14.1");
+            .replace(p("@QUIPU@").as_str(), "0.14.1");
         fs::write(bin.join(program), body).unwrap();
         fs::rename(bin.join(program), root.path().join(template)).unwrap();
     }
