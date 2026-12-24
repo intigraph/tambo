@@ -4812,7 +4812,7 @@ fn brew_quipu_installs_a_missing_path_pair_before_binding_it() {
     ] {
         let body = fs::read_to_string(bin.join(program))
             .unwrap()
-            .replace("0.3.27", "0.14.1");
+            .replace(p("@QUIPU@").as_str(), "0.14.1");
         fs::write(bin.join(program), body).unwrap();
         fs::rename(bin.join(program), root.path().join(template)).unwrap();
     }
