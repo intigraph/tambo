@@ -49,8 +49,8 @@ x86_64-linux-gnu = "14aaa629d06e2fa3685faa20e22be1c7562e54587959f74fcf822b858cf5
 [desire-path]
 repo = "intigraph/desire-path"
 tag = "v{version}"
-version = "0.15.5"
-revision = "403803e9e109b58afdccb00a0be774302b5df17b"
+version = "0.15.7"
+revision = "b52d3a522fb00a820c8f8e7430a08f7e49ea2807"
 
 # The Camayoc SOURCE bundle: version, revision, asset and digest stay paired.
 [camayoc]
