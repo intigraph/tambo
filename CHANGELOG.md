@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.20](https://github.com/intigraph/tambo/compare/v0.19.19...v0.19.20) (2026-12-26)
+
+
+### Bug Fixes
+
+* **builtins:** bump bobbin to 0.39.1 (aegis-1i5h1j.5) ([#444](https://github.com/intigraph/tambo/issues/444)) ([a768b37](https://github.com/intigraph/tambo/commit/a768b370d3dca0d200eabf2a3a41b217f75c3f5c))
+* **builtins:** bump desire-path to 0.18.0 (aegis-1i5h1j.5) ([#450](https://github.com/intigraph/tambo/issues/450)) ([c4d9e53](https://github.com/intigraph/tambo/commit/c4d9e53c6bf7cd0a8a110f00f5dac055abdbb073))
+* **builtins:** bump yupana to 0.28.1 (aegis-1i5h1j.5) ([#449](https://github.com/intigraph/tambo/issues/449)) ([63050a3](https://github.com/intigraph/tambo/commit/63050a316dabc90e8a4efd98233d04b6ab61af31))
+* **members:** bump shuttle to 0.13.6 (aegis-1i5h1j.5) ([#448](https://github.com/intigraph/tambo/issues/448)) ([0b78328](https://github.com/intigraph/tambo/commit/0b78328e1a1fa8563005887a25343b85180f4cea))
+* **verify:** set the Quipu namespace for question fixtures ([#451](https://github.com/intigraph/tambo/issues/451)) ([66dab43](https://github.com/intigraph/tambo/commit/66dab43cf473ec5fa84a4363de81a0fbeecd6f5c))
+
 ## [0.19.19](https://github.com/intigraph/tambo/compare/v0.19.18...v0.19.19) (2026-12-24)
 
 
