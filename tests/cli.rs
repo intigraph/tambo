@@ -510,6 +510,7 @@ case "$args" in
 esac
 "#,
     );
+    fake_tool(bin, "camayoc", "echo 'camayoc @CAMAYOC@'");
     let camayoc = root.join("camayoc");
     fs::create_dir_all(camayoc.join("scripts")).unwrap();
     fs::create_dir_all(camayoc.join("ontology")).unwrap();

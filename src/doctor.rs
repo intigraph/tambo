@@ -695,20 +695,88 @@ pub fn report<W: Write>(findings: &[Finding], installed: bool, output: &mut W) -
 
 /// Require configured hook coverage for every installed harness.
 pub(crate) fn verify_yupana_hooks(body: &str) -> anyhow::Result<()> {
+    verify_hooks_with(
+        body,
+        |name| !which_all(name, env::var_os("PATH").as_deref()).is_empty(),
+        read_hook_check,
+    )
+}
+
+fn read_hook_check() -> Result<serde_json::Value> {
+    let output = Command::new("st")
+        .args(["ops", "hooks", "check", "--json"])
+        .stdin(Stdio::null())
+        .output()?;
+    if !output.status.success() {
+        anyhow::bail!("st hook check failed ({})", output.status);
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Only st's explicit harness-wide verdict proves inactivity. A file with
+/// no observed carriers ("not-checked") can also mean unreadable session data.
+fn inactive_harness(report: &serde_json::Value, name: &str, expected: u64) -> bool {
+    if report["schema"] != "st.hook-check/1"
+        || report.get("store_error") != Some(&serde_json::Value::Null)
+        || !report["registry_errors"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        return false;
+    }
+    let Some(items) = report["items"].as_array() else {
+        return false;
+    };
+    let mut count = 0;
+    for item in items.iter().filter(|item| item["harness"] == name) {
+        if item["live"] != "not-in-use" {
+            return false;
+        }
+        if item["bundle"] == "yupana" {
+            if item["configured"] != "ok" {
+                return false;
+            }
+            count += 1;
+        }
+    }
+    count == expected
+}
+
+fn verify_hooks_with(
+    body: &str,
+    present: impl Fn(&str) -> bool,
+    check: impl Fn() -> Result<serde_json::Value>,
+) -> Result<()> {
     let hooks = yupana_guard::parse_hooks_status(body)
         .ok_or_else(|| anyhow::anyhow!("Yupana hook status is UNKNOWN"))?;
+    let mut report = None;
     for name in ["claude", "codex"] {
-        if crate::adapter::which_all(name, std::env::var_os("PATH").as_deref()).is_empty() {
+        if !present(name) {
             continue;
         }
-        let hook = hooks.iter().find(|h| h.harness == name).ok_or_else(|| {
+        let mut matches = hooks.iter().filter(|h| h.harness == name);
+        let hook = matches.next().ok_or_else(|| {
             anyhow::anyhow!("present harness {name} missing from Yupana hook status")
         })?;
-        if hook.items == 0
-            || hook.expected.is_some_and(|want| hook.items < want)
-            || hook.counts.is_some_and(|(c, l, _)| c == 0 || l == 0)
-        {
+        if matches.next().is_some() || hook.items == 0 {
             anyhow::bail!("Yupana hook coverage for {name} is incomplete");
+        }
+        match (hook.expected, hook.counts) {
+            (Some(want), None) if hook.items >= want => continue,
+            (None, Some((1.., 1.., _))) => continue,
+            (None, Some((configured, 0, _))) if configured == hook.items => {
+                let evidence = match &report {
+                    Some(value) => value,
+                    None => report.insert(check()?),
+                };
+                if inactive_harness(evidence, name, hook.items) {
+                    continue;
+                }
+                anyhow::bail!(
+                    "Yupana has no live hooks for {name} and st did not prove inactivity"
+                );
+            }
+            _ => anyhow::bail!("Yupana hook coverage for {name} is incomplete"),
         }
     }
     Ok(())
@@ -941,5 +1009,96 @@ yupana: yupana serve - ✗ Failed to connect\n";
         );
         let repo = mcp_findings(&["bobbin"], &[], false);
         assert_eq!(repo[0].level, Level::Warn);
+    }
+}
+
+#[cfg(test)]
+mod hook_verification {
+    use super::*;
+    use serde_json::json;
+
+    const IDLE: &str =
+        "codex: 1 hook item(s) via st; configured ok 1, live ok 0, firing ok 0, silent 0";
+
+    fn report(live: &str) -> serde_json::Value {
+        json!({
+            "schema": "st.hook-check/1", "store_error": null, "registry_errors": [],
+            "items": [{"bundle":"yupana","harness":"codex","configured":"ok","live":live}]
+        })
+    }
+
+    fn verify(body: &str, live: &str) -> Result<()> {
+        verify_hooks_with(body, |name| name == "codex", || Ok(report(live)))
+    }
+
+    #[test]
+    fn configured_without_session() {
+        verify(IDLE, "not-in-use").unwrap();
+    }
+
+    #[test]
+    fn running_or_unknown_session() {
+        for live in ["stale", "ok", "unknown", "not-checked"] {
+            assert!(verify(IDLE, live).is_err());
+        }
+    }
+
+    #[test]
+    fn missing_configuration() {
+        assert!(verify(
+            &IDLE.replace("configured ok 1", "configured ok 0"),
+            "not-in-use"
+        )
+        .is_err());
+        assert!(verify("codex: 1 hook item(s) via st", "not-in-use").is_err());
+    }
+
+    #[test]
+    fn inactivity_must_cover_the_same_harness_and_all_items() {
+        let mut evidence = report("not-in-use");
+        assert!(!inactive_harness(&evidence, "claude", 1));
+        assert!(!inactive_harness(&evidence, "codex", 2));
+        evidence["items"][0]["configured"] = json!("missing");
+        assert!(!inactive_harness(&evidence, "codex", 1));
+        assert!(verify(&IDLE.replace('1', "2"), "not-in-use").is_err());
+    }
+
+    fn check_error(check: impl Fn() -> Result<serde_json::Value>) -> String {
+        let calls = std::cell::Cell::new(0);
+        let result = verify_hooks_with(
+            IDLE,
+            |name| name == "codex",
+            || {
+                calls.set(calls.get() + 1);
+                check()
+            },
+        );
+        assert_eq!(calls.get(), 1);
+        result.unwrap_err().to_string()
+    }
+
+    #[test]
+    fn unavailable_check_propagates_error() {
+        assert_eq!(check_error(|| anyhow::bail!("unavailable")), "unavailable");
+    }
+
+    #[test]
+    fn empty_report_cannot_prove_inactivity() {
+        assert!(check_error(|| Ok(json!({}))).contains("did not prove inactivity"));
+    }
+
+    #[test]
+    fn live_and_direct_hooks_need_no_additional_check() {
+        for body in [
+            IDLE.replace("live ok 0", "live ok 1"),
+            "codex: 2/2 yupana hook(s) in config.toml".into(),
+        ] {
+            verify_hooks_with(
+                &body,
+                |name| name == "codex",
+                || panic!("unexpected st check"),
+            )
+            .unwrap();
+        }
     }
 }
