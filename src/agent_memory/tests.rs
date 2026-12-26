@@ -16,6 +16,7 @@ struct Owner {
     calls: Vec<Vec<String>>,
     fail_cy: bool,
     fail_register: bool,
+    fail_provision: bool,
     report: Value,
     wrong_tools: bool,
 }
@@ -27,6 +28,7 @@ impl Owner {
             calls: vec![],
             fail_cy: false,
             fail_register: false,
+            fail_provision: false,
             report: full_report(),
             wrong_tools: false,
         }
@@ -70,6 +72,9 @@ impl Runner for Owner {
             return Ok(report.to_string());
         }
         if args.iter().any(|s| s == "provision") {
+            if self.fail_provision {
+                bail!("permission denied");
+            }
             return Ok(json!({"version":1,"owner":"shantytown","agents":[{"name":"fixture","servers":["existing-owner-server"]}]}).to_string());
         }
         let directory = self.root.join("hook-bundles");
@@ -1048,4 +1053,133 @@ fn missing_registration_or_a_stale_owner_report_is_drift() {
         verify(&directory, &mut owner).unwrap()["hook_setup_status"],
         "pending"
     );
+}
+
+#[test]
+fn missing_applied_plan_names_the_file_without_blocking() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, _) = applied(temp.path());
+    fs::remove_file(directory.join("plan.json")).unwrap();
+    assert_eq!(hooks::run(&directory, "claude", "Stop"), 0);
+    let why = hooks::evidence(&directory, "claude", "Stop")
+        .unwrap_err()
+        .to_string();
+    assert!(why.starts_with("capture off: memory plan is missing: plan.json"));
+}
+
+#[test]
+fn recovery_requires_the_exact_missing_owner_and_keeps_rollback_on_retry() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let (old, mut owner) = applied(root);
+    let replacement = root.join("replacement");
+    let original = owner.registry.clone();
+    let config = owner.root.join("shantytown.toml");
+    let before = fs::read(&config).unwrap();
+    lifecycle::create(
+        lifecycle::Create {
+            root: &root.join("crew"),
+            bobbin: &root.join("bobbin.toml"),
+            person: "person-fixture",
+            output: &replacement,
+            source: &root.join("source"),
+            claude_home: &root.join("claude"),
+            codex_home: &root.join("codex"),
+            issuer_name: None,
+            redirect_mode: super::RedirectMode::Copy,
+        },
+        &mut owner,
+    )
+    .unwrap();
+    let recover =
+        |owner: &mut Owner| lifecycle::apply_with_recovery(&replacement, Some(&old), owner);
+    assert!(recover(&mut owner)
+        .unwrap_err()
+        .to_string()
+        .contains("restore it first"));
+    fs::remove_dir_all(&old).unwrap();
+    assert!(lifecycle::apply(&replacement, &mut owner).is_err());
+    assert!(lifecycle::apply_with_recovery(
+        &replacement,
+        Some(&root.join("unrelated")),
+        &mut owner
+    )
+    .is_err());
+    assert!(!replacement.join("registry-before.json").exists());
+    assert_eq!(fs::read(&config).unwrap(), before);
+    owner.fail_register = true;
+    assert!(recover(&mut owner).is_err());
+    let backup = replacement.join("prior-1.json");
+    assert_eq!(
+        fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&backup).unwrap()).unwrap(),
+        original[1]
+    );
+    owner.fail_register = false;
+    assert!(lifecycle::apply(&replacement, &mut owner).is_err());
+    owner.fail_provision = true;
+    assert!(recover(&mut owner).is_err());
+    owner.fail_provision = false;
+    recover(&mut owner).unwrap();
+    assert_ne!(owner.registry, original);
+    let producer = root.join("producer");
+    fs::write(
+        &producer,
+        r#"#!/bin/sh
+[ "$*" = "hook stop" ] || exit 1
+cat > "$0.stored"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&producer, fs::Permissions::from_mode(0o700)).unwrap();
+    let payload = br#"{"session_id":"session","message":"fixture"}"#;
+    assert_eq!(
+        hooks::run_with(&replacement, "claude", "Stop", &payload[..], &producer),
+        0
+    );
+    assert_eq!(fs::read(root.join("producer.stored")).unwrap(), payload);
+    assert!(hooks::evidence(&replacement, "claude", "Stop").is_ok());
+    lifecycle::restore(&replacement, &mut owner).unwrap();
+    assert_eq!(owner.registry, original);
+    assert_eq!(fs::read(config).unwrap(), before);
+}
+
+#[test]
+fn provisioning_failure_distinguishes_apply_from_completed_rollback() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = prepare(temp.path());
+    let config = owner.root.join("shantytown.toml");
+    let before = fs::read(&config).unwrap();
+    owner.fail_provision = true;
+    let error = lifecycle::apply(&directory, &mut owner)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("files written and bundles registered"),
+        "{error}"
+    );
+    assert!(error.contains("st ops provision --json"), "{error}");
+    assert_eq!(owner.registry.len(), 2);
+    assert_ne!(fs::read(&config).unwrap(), before);
+    assert_eq!(phase(&directory), "applying");
+    let error = lifecycle::restore(&directory, &mut owner)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with("restored, owner provisioning failed: st ops provision --json"),
+        "{error}"
+    );
+    assert!(error.contains("permission denied"));
+    assert!(owner.registry.is_empty());
+    assert_eq!(fs::read(&config).unwrap(), before);
+    assert_eq!(phase(&directory), "restored");
+    let state: Value =
+        serde_json::from_slice(&fs::read(directory.join("state.json")).unwrap()).unwrap();
+    assert_eq!(state["error"], error);
+    owner.fail_provision = false;
+    lifecycle::restore(&directory, &mut owner).unwrap();
 }

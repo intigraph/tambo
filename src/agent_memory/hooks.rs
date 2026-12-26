@@ -217,7 +217,17 @@ pub(crate) fn producer_calls(
 /// Run only supported producer hooks. The receipt is metadata, never payload
 /// text. A child failure/timeout is fail-open and cannot create success evidence.
 pub fn run(directory: &Path, harness: &str, event: &str) -> i32 {
-    fn inner(directory: &Path, harness: &str, event: &str) -> Result<i32> {
+    run_with(directory, harness, event, std::io::stdin(), Path::new("cy"))
+}
+
+pub(super) fn run_with(
+    directory: &Path,
+    harness: &str,
+    event: &str,
+    input: impl Read,
+    producer: &Path,
+) -> i32 {
+    let inner = || -> Result<i32> {
         // The gate: nothing is captured unless the plan is applied. A refusal
         // keeps the exit code (a memory hook never blocks the agent) but is
         // loud: one stderr line and a durable marker (aegis-9uq.1).
@@ -233,9 +243,7 @@ pub fn run(directory: &Path, harness: &str, event: &str) -> i32 {
         }
         receipt_path(directory, harness, event)?;
         let mut bytes = Vec::new();
-        std::io::stdin()
-            .take(4 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
+        input.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
         if bytes.len() > 4 * 1024 * 1024 {
             bail!("hook input exceeds bound");
         }
@@ -248,7 +256,7 @@ pub fn run(directory: &Path, harness: &str, event: &str) -> i32 {
         let deadline = Instant::now() + Duration::from_secs(8);
         let mut code = 0;
         for args in calls {
-            let mut child = Command::new("cy")
+            let mut child = Command::new(producer)
                 .args(args)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::inherit())
@@ -281,8 +289,8 @@ pub fn run(directory: &Path, harness: &str, event: &str) -> i32 {
         } else {
             0
         })
-    }
-    inner(directory, harness, event).unwrap_or_else(|why| {
+    };
+    inner().unwrap_or_else(|why| {
         eprintln!("tambo memory hook: {why:#}");
         0
     })

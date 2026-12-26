@@ -25,6 +25,10 @@ tambo memory plan \
   --output /private/path/memory-plan
 ```
 
+Keep the private plan directory for as long as the hooks are registered.
+Choose a persistent location outside temporary and cleanup directories.
+Every hook reads `plan.json` before capture.
+
 Review `plan.json` and the staged bundle files locally before applying. The
 private plan contains original configuration bytes for restoration and may
 therefore contain credentials. Keep it outside repositories and shared logs.
@@ -41,6 +45,33 @@ tambo memory apply --plan /private/path/memory-plan
 tambo memory verify --plan /private/path/memory-plan
 tambo memory restore --plan /private/path/memory-plan
 ```
+
+### Recover a missing plan
+
+If a hook reports `capture off: memory plan is missing: plan.json`, find the
+old plan directory in the hook diagnostic. Restore the private directory from
+backup if possible. Otherwise run `memory plan` with the same destinations
+and a **new**, persistent output directory. Review it before running
+
+```sh
+tambo memory apply --plan /private/path/replacement --recover-missing-plan /private/path/memory-plan
+```
+
+This explicit option requires the registered memory bundle to match the old
+directory exactly and its `plan.json` to be missing. An existing file, an
+uncertain lookup, or an unrelated bundle blocks recovery. The replacement
+saves the exact registered bundles privately before changing targets.
+Older undo data is gone. Restoring the replacement returns to the configuration
+and broken hooks present just before recovery. Repeat the same command after
+an interruption, then restart sessions and verify the replacement.
+
+If final provisioning fails, apply reports which changes it made. Restore
+returns a failure status even when files and bundles are already back. In that
+case `state.json` records phase `restored` and the provisioning error. Resolve
+the owner error and repeat restore to retry provisioning before restarting.
+Diagnostics use a bounded first line with unrecognized words redacted.
+
+### Apply and restore checks
 
 Apply checks required CLI capabilities and compares the installed Camayoc MCP
 server's read-only `initialize` and `tools/list` responses with the producer's
