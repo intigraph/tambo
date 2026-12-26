@@ -1061,8 +1061,30 @@ mod hook_verification {
         evidence["items"][0]["configured"] = json!("missing");
         assert!(!inactive_harness(&evidence, "codex", 1));
         assert!(verify(&IDLE.replace('1', "2"), "not-in-use").is_err());
-        assert!(verify_hooks_with(IDLE, |_| true, || anyhow::bail!("unavailable")).is_err());
-        assert!(verify_hooks_with(IDLE, |_| true, || Ok(json!({}))).is_err());
+    }
+
+    fn check_error(check: impl Fn() -> Result<serde_json::Value>) -> String {
+        let calls = std::cell::Cell::new(0);
+        let result = verify_hooks_with(
+            IDLE,
+            |name| name == "codex",
+            || {
+                calls.set(calls.get() + 1);
+                check()
+            },
+        );
+        assert_eq!(calls.get(), 1);
+        result.unwrap_err().to_string()
+    }
+
+    #[test]
+    fn unavailable_check_propagates_error() {
+        assert_eq!(check_error(|| anyhow::bail!("unavailable")), "unavailable");
+    }
+
+    #[test]
+    fn empty_report_cannot_prove_inactivity() {
+        assert!(check_error(|| Ok(json!({}))).contains("did not prove inactivity"));
     }
 
     #[test]
