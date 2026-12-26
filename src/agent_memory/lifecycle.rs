@@ -393,7 +393,12 @@ pub fn create(options: Create<'_>, runner: &mut impl Runner) -> Result<()> {
 pub fn load(directory: &Path) -> Result<Plan> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let path = directory.join("plan.json");
-    let meta = fs::symlink_metadata(&path)?;
+    let meta = match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            bail!("memory plan is missing: plan.json")
+        }
+        result => result.context("inspect memory plan: plan.json")?,
+    };
     let dir = fs::symlink_metadata(directory)?;
     if meta.file_type().is_symlink()
         || !meta.is_file()

@@ -25,6 +25,10 @@ tambo memory plan \
   --output /private/path/memory-plan
 ```
 
+Keep the private plan directory for as long as the hooks are registered.
+Choose a persistent location outside temporary and cleanup directories.
+Every hook reads `plan.json` before capture.
+
 Review `plan.json` and the staged bundle files locally before applying. The
 private plan contains original configuration bytes for restoration and may
 therefore contain credentials. Keep it outside repositories and shared logs.

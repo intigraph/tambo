@@ -1049,3 +1049,15 @@ fn missing_registration_or_a_stale_owner_report_is_drift() {
         "pending"
     );
 }
+
+#[test]
+fn missing_applied_plan_names_the_file_without_blocking() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, _) = applied(temp.path());
+    fs::remove_file(directory.join("plan.json")).unwrap();
+    assert_eq!(hooks::run(&directory, "claude", "Stop"), 0);
+    let why = hooks::evidence(&directory, "claude", "Stop")
+        .unwrap_err()
+        .to_string();
+    assert!(why.starts_with("capture off: memory plan is missing: plan.json"));
+}

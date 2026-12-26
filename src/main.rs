@@ -795,7 +795,7 @@ fn main() -> Result<()> {
                         &mut runner,
                     )?;
                     println!(
-                        "memory plan: {} (private; review plan.json before applying)",
+                        "Keep the private plan at {} for as long as the hooks are registered. Review plan.json before applying.",
                         output.display()
                     );
                 }
