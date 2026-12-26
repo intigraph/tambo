@@ -204,7 +204,8 @@ jobs:
             }],
             edges: []
           }' > question-episode.json
-          quipu episode question-episode.json --db question.db
+          quipu --version
+          quipu episode question-episode.json --base-ns https://example.org/tambo/verification/ --db question.db
           tambo verify-questions --db question.db | tee anticipated-question.log
           grep -q 'question 1: verified' anticipated-question.log
       - name: Prove an interrupted apply can resume idempotently
