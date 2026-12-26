@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.22](https://github.com/intigraph/tambo/compare/v0.19.21...v0.19.22) (2026-12-26)
+
+
+### Bug Fixes
+
+* **knowledge:** document missing plan recovery and refresh the CLI source witness ([#457](https://github.com/intigraph/tambo/issues/457)) ([768c9d9](https://github.com/intigraph/tambo/commit/768c9d943e91ec7069458f5bb4f2a789706fe85f))
+* **memory:** recover lost plans and report provisioning failures ([#455](https://github.com/intigraph/tambo/issues/455)) ([dddfa97](https://github.com/intigraph/tambo/commit/dddfa97c9d96e8dceff27ab9c024ad26452fb2c7))
+
 ## [0.19.21](https://github.com/intigraph/tambo/compare/v0.19.20...v0.19.21) (2026-12-26)
 
 
