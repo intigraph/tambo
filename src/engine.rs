@@ -1033,6 +1033,8 @@ fn seed_self_test_store() -> Result<(tempfile::TempDir, std::path::PathBuf)> {
         [
             OsString::from("episode"),
             episode.into_os_string(),
+            OsString::from("--base-ns"),
+            OsString::from("https://example.org/tambo/verification/"),
             OsString::from("--db"),
             db.clone().into_os_string(),
         ],
