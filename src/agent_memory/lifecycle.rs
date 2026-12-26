@@ -21,6 +21,40 @@ pub trait Runner {
         self.run(program, args)
     }
 }
+// Owner diagnostics may include paths, command arguments or configuration.
+// Pass through only diagnostic words, never arbitrary values or later lines.
+fn owner_reason(stderr: &[u8]) -> String {
+    let line = stderr
+        .split(|b| matches!(b, b'\r' | b'\n'))
+        .next()
+        .unwrap_or_default();
+    let text = String::from_utf8_lossy(&line[..line.len().min(512)]);
+    let mut words = Vec::new();
+    for word in text.split_ascii_whitespace().take(24) {
+        let word = word.trim_matches([':', ',', '.']).to_ascii_lowercase();
+        match word.as_str() {
+            "error" | "failed" | "refused" | "cannot" | "could" | "not" | "to" | "for" | "no"
+            | "such" | "file" | "or" | "directory" | "permission" | "denied" | "access"
+            | "invalid" | "missing" | "unknown" | "unsupported" | "required" | "unavailable"
+            | "busy" | "locked" | "timeout" | "timed" | "out" | "read" | "write" | "create"
+            | "open" | "parse" | "load" | "settings" | "configuration" | "config" | "registry"
+            | "bundle" | "hook" | "hooks" | "owner" | "provision" | "provisioning" | "agent"
+            | "agents" | "policy" | "conflict" | "stale" | "version" | "schema" | "mismatch"
+            | "is" | "in" | "space" | "left" | "on" | "device" | "read-only" | "system" => {
+                words.push(word)
+            }
+            _ if words.last().map(String::as_str) != Some("[redacted]") => {
+                words.push("[redacted]".into())
+            }
+            _ => {}
+        }
+    }
+    if words.is_empty() {
+        return "no diagnostic".into();
+    }
+    words.join(" ").chars().take(160).collect()
+}
+
 pub struct System;
 impl Runner for System {
     fn run(&mut self, program: &str, args: &[String]) -> Result<String> {
@@ -29,6 +63,13 @@ impl Runner for System {
             .output()
             .with_context(|| format!("start {program}"))?;
         if !out.status.success() {
+            if program == "st" {
+                bail!(
+                    "{} (exit {:?})",
+                    owner_reason(&out.stderr),
+                    out.status.code()
+                );
+            }
             bail!(
                 "{program} refused or failed (exit {:?}); no success claimed",
                 out.status.code()
@@ -420,7 +461,14 @@ pub fn load(directory: &Path) -> Result<Plan> {
 fn st(plan: &Plan, args: &[&str], runner: &mut impl Runner) -> Result<String> {
     let mut argv = vec!["--root".into(), plan.root.display().to_string()];
     argv.extend(args.iter().map(|s| (*s).to_string()));
-    runner.run("st", &argv)
+    let command = match args {
+        ["ops", "hooks", action, ..] => format!("st ops hooks {action}"),
+        ["ops", "provision", "--json"] => "st ops provision --json".into(),
+        _ => "st".into(),
+    };
+    runner
+        .run("st", &argv)
+        .map_err(|error| anyhow::anyhow!("{command}: {error}"))
 }
 fn existing(plan: &Plan, runner: &mut impl Runner) -> Result<Vec<Value>> {
     let v: Value = serde_json::from_str(&st(plan, &["ops", "hooks", "list", "--json"], runner)?)?;
@@ -577,11 +625,15 @@ fn rebase(change: &Change, now: &str) -> Option<Change> {
     })
 }
 fn journal(directory: &Path, phase: &str) -> Result<()> {
-    private_write(
-        &directory.join("state.json"),
-        &serde_json::to_vec(&json!({"schema":1,"phase":phase,
-        "at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64()}))?,
-    )
+    journal_result(directory, phase, None)
+}
+fn journal_result(directory: &Path, phase: &str, error: Option<&str>) -> Result<()> {
+    let mut state = json!({"schema":1,"phase":phase,
+        "at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64()});
+    if let Some(message) = error {
+        state["error"] = json!(message);
+    }
+    private_write(&directory.join("state.json"), &serde_json::to_vec(&state)?)
 }
 struct LifecycleLock(fs::File);
 
@@ -661,13 +713,45 @@ fn exact_bundles(plan: &Plan, directory: &Path, current: &[Value], prior: &[Valu
     Ok(())
 }
 pub fn apply(directory: &Path, runner: &mut impl Runner) -> Result<()> {
+    apply_with_recovery(directory, None, runner)
+}
+
+// Compare the complete generated commands (including evidence) without
+// interpreting shell input from the registry.
+fn check_recovery(old: &Path, bundle: &Value) -> Result<()> {
+    use super::RedirectMode;
+    if ![RedirectMode::Copy, RedirectMode::Off]
+        .into_iter()
+        .any(|mode| super::hooks::bundle(old, mode) == *bundle)
+    {
+        bail!("registered memory bundle does not match the specified old plan");
+    }
+    match fs::symlink_metadata(old.join("plan.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).context("cannot confirm missing memory plan"),
+        Ok(_) => bail!("memory bundle already owned by another plan; restore it first"),
+    }
+}
+
+pub fn apply_with_recovery(
+    directory: &Path,
+    recover: Option<&Path>,
+    runner: &mut impl Runner,
+) -> Result<()> {
     let plan = load(directory)?;
     let _lock = lock(directory)?;
     check_existing_redirect(&plan.harness_configs)?;
     let saved = directory.join("registry-before.json");
-    let current = existing(&plan, runner)?;
-    if !saved.exists() {
-        if current.iter().any(|r| r["name"] == BUNDLE_NAME) {
+    let current = existing(&plan, runner)
+        .map_err(|e| anyhow::anyhow!("apply stopped before changes: {e}"))?;
+    let recover = recover.map(absolute).transpose()?;
+    let mut memory = current.iter().filter(|r| r["name"] == BUNDLE_NAME);
+    let active = memory.next();
+    if recover.is_some() && (active.is_none() || memory.next().is_some()) {
+        bail!("recovery requires exactly one registered memory bundle");
+    }
+    if !saved.try_exists()? {
+        if active.is_some() && recover.is_none() {
             bail!("memory bundle already owned by another plan; restore it first");
         }
         let mut snapshot = current.clone();
@@ -684,6 +768,12 @@ pub fn apply(directory: &Path, runner: &mut impl Runner) -> Result<()> {
                 let value: Value = serde_json::from_str(&raw)?;
                 if normalized(&as_listed(&value, prior)) != normalized(prior) {
                     bail!("owner registry changed during snapshot");
+                }
+                if name == BUNDLE_NAME {
+                    check_recovery(
+                        recover.as_deref().context("explicit recovery required")?,
+                        &value,
+                    )?;
                 }
                 if let Some(slot) = snapshot.iter_mut().find(|r| r["name"] == wanted["name"]) {
                     *slot = value;
@@ -714,6 +804,20 @@ pub fn apply(directory: &Path, runner: &mut impl Runner) -> Result<()> {
         }
     }
     exact_bundles(&plan, directory, &current, &prior)?;
+    // A retry after registration sees the replacement. The exact saved
+    // bundle still identifies the lost plan and remains the rollback target.
+    match (
+        prior.iter().find(|r| r["name"] == BUNDLE_NAME),
+        recover.as_deref(),
+    ) {
+        (Some(old), Some(path)) => {
+            check_recovery(path, old)?;
+            eprintln!("Recovering missing memory plan. Older undo data is gone. Restore can only return to the saved configuration and broken hooks.");
+        }
+        (Some(_), None) => bail!("repeat apply with --recover-missing-plan to resume recovery"),
+        (None, Some(_)) => bail!("no prior memory bundle to recover"),
+        (None, None) => {}
+    }
     // Every target is checked before the first write, including on resume.
     // An interrupted apply (phase "applying") may resume over a target edited
     // since review when the reviewed lines are still present (`rebase`).
@@ -796,9 +900,8 @@ pub fn apply(directory: &Path, runner: &mut impl Runner) -> Result<()> {
             private_write(&c.path, c.after.as_bytes())?;
         }
     }
-    for (i, bundle) in plan.bundles.iter().enumerate() {
+    for i in 0..plan.bundles.len() {
         let path = directory.join(format!("bundle-{i}.json"));
-        let _ = bundle;
         st(
             &plan,
             &[
@@ -808,15 +911,23 @@ pub fn apply(directory: &Path, runner: &mut impl Runner) -> Result<()> {
                 path.to_str().context("non-UTF8 plan path")?,
             ],
             runner,
-        )?;
+        )
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "apply stopped during registration (files written, {i} bundles confirmed): {e}"
+            )
+        })?;
     }
-    let receipt: Value =
-        serde_json::from_str(&st(&plan, &["ops", "provision", "--json"], runner)?)?;
+    let output = st(&plan, &["ops", "provision", "--json"], runner).map_err(|e| {
+        anyhow::anyhow!("apply stopped after files written and bundles registered: {e}")
+    })?;
+    let receipt: Value = serde_json::from_str(&output)
+        .context("apply stopped after files written and bundles registered: invalid st ops provision --json receipt")?;
     if receipt["version"] != 1
         || receipt["owner"] != "shantytown"
         || !receipt["agents"].as_array().is_some_and(|a| !a.is_empty())
     {
-        bail!("settings owner returned no verified nonempty registration receipt");
+        bail!("apply stopped after files written and bundles registered: st ops provision --json returned no verified nonempty registration receipt");
     }
     for c in &changes {
         if read(&c.path)?.as_deref() != Some(c.after.as_str()) {
@@ -924,7 +1035,12 @@ pub fn restore(directory: &Path, runner: &mut impl Runner) -> Result<()> {
             Err(error) => return Err(error.into()),
         }
     }
-    st(&plan, &["ops", "provision", "--json"], runner)?;
+    if let Err(error) = st(&plan, &["ops", "provision", "--json"], runner) {
+        let message =
+            format!("restored, owner provisioning failed: {error} (files and bundles restored)");
+        journal_result(directory, "restored", Some(&message))?;
+        bail!("{message}");
+    }
     journal(directory, "restored")
 }
 
@@ -1000,4 +1116,13 @@ mod rebase_tests {
         let r = rebase(&c, "[[a]]\nx = 1\n# note\nnew = 2\n").unwrap();
         assert_eq!(r.before.as_deref(), Some("[[a]]\nx = 1\n# note\n"));
     }
+}
+
+#[test]
+fn owner_diagnostic_is_bounded_and_excludes_values() {
+    let reason = owner_reason(
+        b"Error: permission denied /private/path token=secret bearer xyz\nother failure",
+    );
+    assert_eq!(reason, "error permission denied [redacted]");
+    assert!(owner_reason("configuration ".repeat(80).as_bytes()).len() <= 160);
 }

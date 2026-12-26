@@ -654,6 +654,9 @@ enum MemoryCommand {
     Apply {
         #[arg(long)]
         plan: PathBuf,
+        /// Replace hooks pointing at this missing plan directory. Older undo data is gone.
+        #[arg(long, value_name = "OLD_DIR")]
+        recover_missing_plan: Option<PathBuf>,
     },
     /// Restore only unchanged files and bundles owned by this plan
     Restore {
@@ -799,8 +802,15 @@ fn main() -> Result<()> {
                         output.display()
                     );
                 }
-                MemoryCommand::Apply { plan } => {
-                    lifecycle::apply(&plan, &mut runner)?;
+                MemoryCommand::Apply {
+                    plan,
+                    recover_missing_plan,
+                } => {
+                    lifecycle::apply_with_recovery(
+                        &plan,
+                        recover_missing_plan.as_deref(),
+                        &mut runner,
+                    )?;
                     println!("memory setup applied; restart sessions and run memory verify; auto-memory unchanged");
                 }
                 MemoryCommand::Restore { plan } => {
