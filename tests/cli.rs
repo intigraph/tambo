@@ -203,6 +203,10 @@ if [ "${1:-}" = "import" ]; then
   exit 0
 fi
 if [ "${1:-}" = "episode" ]; then
+  case " $* " in
+    *" --base-ns https://example.org/tambo/verification/ "*) ;;
+    *) exit 8 ;;
+  esac
   db=''
   while [ "$#" -gt 0 ]; do
     if [ "$1" = "--db" ]; then shift; db=$1; fi
