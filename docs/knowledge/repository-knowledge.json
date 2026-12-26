@@ -23,8 +23,8 @@
       "kind": "interface",
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fmain.rs",
-      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses.",
-      "source_sha256": "4d1772ed2859725133c542d7f6c1261289723880bd87eb0214f7f09e7cb5e332",
+      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses. On Unix, memory apply --recover-missing-plan OLD_DIR replaces hooks that reference a missing plan directory. It cannot restore the old undo data.",
+      "source_sha256": "4b72c9d469abad1c245667566b67be89391dff3666a74f9a4a750b0b6997fdf4",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "tambo and compatible caboodle command tree"
