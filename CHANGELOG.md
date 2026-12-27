@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.23](https://github.com/intigraph/tambo/compare/v0.19.22...v0.19.23) (2026-12-27)
+
+
+### Bug Fixes
+
+* **builtins:** bump bobbin to 0.39.2 (aegis-1i5h1j.5) ([#460](https://github.com/intigraph/tambo/issues/460)) ([4011ab0](https://github.com/intigraph/tambo/commit/4011ab0993c49b2797a4841d5cb5fb780cfefc98))
+* **builtins:** bump camayoc to 0.1.21 (aegis-1i5h1j.5) ([#463](https://github.com/intigraph/tambo/issues/463)) ([9316ed0](https://github.com/intigraph/tambo/commit/9316ed0987f8f34a0458c8ff99f7fb796817d932))
+* **builtins:** bump desire-path to 0.19.2 (aegis-1i5h1j.5) ([#462](https://github.com/intigraph/tambo/issues/462)) ([e1135f6](https://github.com/intigraph/tambo/commit/e1135f6ed32bad874c41beb4cf205a7ae35dc7a4))
+* **builtins:** bump yupana to 0.29.0 (aegis-1i5h1j.5) ([#461](https://github.com/intigraph/tambo/issues/461)) ([eda66b9](https://github.com/intigraph/tambo/commit/eda66b93964a0bba425ad702d170d66a8140c2ae))
+* **members:** bump seeds to 0.51.0 (aegis-1i5h1j.5) ([#458](https://github.com/intigraph/tambo/issues/458)) ([03e2b84](https://github.com/intigraph/tambo/commit/03e2b84d9caf2de565fa7264fb6103e6c509c84c))
+* **members:** bump shuttle to 0.13.7 (aegis-1i5h1j.5) ([#459](https://github.com/intigraph/tambo/issues/459)) ([3327819](https://github.com/intigraph/tambo/commit/332781954949fce7c235bb42cec79d93c92f8882))
+
 ## [0.19.22](https://github.com/intigraph/tambo/compare/v0.19.21...v0.19.22) (2026-12-26)
 
 
