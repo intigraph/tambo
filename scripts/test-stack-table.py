@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import call, patch, MagicMock
+from urllib.error import HTTPError
 
 SCRIPT = Path(__file__).with_name("check-stack-table.py")
 CANONICAL = SCRIPT.parents[1] / "docs/stack-table.md"
@@ -83,6 +84,55 @@ class StackTableControls(unittest.TestCase):
                 self.assertEqual(seen.count("shantytown"), 1)
                 self.assertEqual(seen.count("rikuy"), 1)
                 self.assertEqual(len(seen), 12)
+
+    def audit_remote(self, outcomes, repos=("camayoc",)):
+        def fetch(request, timeout):
+            outcome = next(responses)
+            if isinstance(outcome, int):
+                raise HTTPError(request.full_url, outcome, "unavailable", {}, io.BytesIO())
+            return io.BytesIO(outcome)
+
+        responses = iter(outcomes)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(CHECK, "REPOS", repos), \
+             patch.object(CHECK, "urlopen", side_effect=fetch) as opened, \
+             patch("time.sleep") as sleep, \
+             patch.object(sys, "argv", [str(SCRIPT), "--remote"]), \
+             redirect_stdout(out), redirect_stderr(err):
+            status = CHECK.main()
+        self.assertEqual(opened.call_count, len(outcomes))
+        return status, out.getvalue(), err.getvalue(), opened, sleep
+
+    def test_503_then_match(self):
+        status, out, err, _, sleep = self.audit_remote([503, CANONICAL.read_bytes()])
+        self.assertEqual(status, 0)
+        self.assertIn("PASS: camayoc", out)
+        self.assertEqual(err, "")
+        sleep.assert_called_once_with(1)
+
+    def test_exhausted_503_across_stack(self):
+        repos = CHECK.REPOS
+        status, out, err, opened, sleep = self.audit_remote([503] * 3 * len(repos), repos)
+        self.assertEqual(status, 1)
+        self.assertIn(f"failed={len(repos)}", out)
+        self.assertEqual(sleep.call_args_list, [call(1), call(2)] * len(repos))
+        for repo in repos:
+            self.assertIn(f"FAIL: {repo}: HTTP Error 503", err)
+        timeouts = sum(c.kwargs["timeout"] for c in opened.call_args_list)
+        self.assertLessEqual(timeouts + sum(c.args[0] for c in sleep.call_args_list), 240)
+
+    def test_permanent_http_error_fails_immediately(self):
+        status, _, err, _, sleep = self.audit_remote([404])
+        self.assertEqual(status, 1)
+        self.assertIn("FAIL: camayoc: HTTP Error 404", err)
+        sleep.assert_not_called()
+
+    def test_503_then_link_drift(self):
+        changed = CANONICAL.read_bytes().replace(b"intigraph/camayoc", b"alias/camayoc")
+        status, _, err, _, sleep = self.audit_remote([503, changed])
+        self.assertEqual(status, 1)
+        self.assertIn("camayoc: stack table differs", err)
+        sleep.assert_called_once_with(1)
 
     def test_remote_response_has_a_size_limit(self):
         response = MagicMock()
