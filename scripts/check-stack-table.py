@@ -6,7 +6,8 @@ import hashlib
 from pathlib import Path
 import re
 import sys
-from urllib.error import URLError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,10 @@ REPOS = ("tambo", "quipu", "camayoc", "quechua", "chaski", "bobbin", "yupana", "
 START = b"<!-- stack-table:start -->"
 END = b"<!-- stack-table:end -->"
 MAX_BYTES = 256 * 1024
+# Twelve sequential reads budget 12 * (3 * 5 + 1 + 2) = 216 seconds
+# of socket timeouts and backoff within the five-minute workflow.
+READ_TIMEOUT = 5
+BACKOFF = (1, 2)
 BLOCK = re.compile(
     rb"^<!-- stack-table:start -->\n(.*?)^<!-- stack-table:end -->(?:\n|$)",
     re.MULTILINE | re.DOTALL,
@@ -45,8 +50,18 @@ def remote_readme(repo: str) -> bytes:
         raise ValueError("repository is outside the stack table audit")
     url = f"https://raw.githubusercontent.com/intigraph/{repo}/main/README.md"
     request = Request(url, headers={"User-Agent": "caboodle-stack-table-check"})
-    with urlopen(request, timeout=10) as response:
-        data = response.read(MAX_BYTES + 1)
+    for attempt in range(len(BACKOFF) + 1):
+        try:
+            with urlopen(request, timeout=READ_TIMEOUT) as response:
+                data = response.read(MAX_BYTES + 1)
+            break
+        except HTTPError as error:
+            error.close()
+            if error.code != 503 or attempt == len(BACKOFF):
+                raise OSError(f"{repo}: {error} (attempt {attempt + 1})") from error
+            time.sleep(BACKOFF[attempt])
+        except OSError as error:
+            raise OSError(f"{repo}: {error}") from error
     if len(data) > MAX_BYTES:
         raise ValueError(f"{repo}: README exceeds the audit size limit")
     return data
