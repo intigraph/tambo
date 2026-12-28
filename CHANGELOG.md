@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.25](https://github.com/intigraph/tambo/compare/v0.19.24...v0.19.25) (2026-12-28)
+
+
+### Bug Fixes
+
+* **audit:** retry transient HTTP 503s when checking published stack tables ([#468](https://github.com/intigraph/tambo/issues/468)) ([a0e2d0a](https://github.com/intigraph/tambo/commit/a0e2d0ae92f14107925b85b84940ff3e3cd4eb92))
+
 ## [0.19.24](https://github.com/intigraph/tambo/compare/v0.19.23...v0.19.24) (2026-12-28)
 
 
