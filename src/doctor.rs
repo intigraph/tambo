@@ -754,30 +754,23 @@ fn verify_hooks_with(
         if !present(name) {
             continue;
         }
-        let mut matches = hooks.iter().filter(|h| h.harness == name);
-        let hook = matches.next().ok_or_else(|| {
-            anyhow::anyhow!("present harness {name} missing from Yupana hook status")
+        let hook = hooks.iter().find(|h| h.harness == name).ok_or_else(|| {
+            anyhow::anyhow!("Yupana hook status is UNKNOWN: present harness {name} missing")
         })?;
-        if matches.next().is_some() || hook.items == 0 {
-            anyhow::bail!("Yupana hook coverage for {name} is incomplete");
+        if hook.complete() {
+            continue;
         }
-        match (hook.expected, hook.counts) {
-            (Some(want), None) if hook.items >= want => continue,
-            (None, Some((1.., 1.., _))) => continue,
-            (None, Some((configured, 0, _))) if configured == hook.items => {
-                let evidence = match &report {
-                    Some(value) => value,
-                    None => report.insert(check()?),
-                };
-                if inactive_harness(evidence, name, hook.items) {
-                    continue;
-                }
-                anyhow::bail!(
-                    "Yupana has no live hooks for {name} and st did not prove inactivity"
-                );
+        if hook.items > 0 && hook.counts == Some((hook.items, 0, 0)) {
+            let evidence = match &report {
+                Some(value) => value,
+                None => report.insert(check()?),
+            };
+            if inactive_harness(evidence, name, hook.items) {
+                continue;
             }
-            _ => anyhow::bail!("Yupana hook coverage for {name} is incomplete"),
+            anyhow::bail!("Yupana hook coverage for {name} is incomplete: no live hooks and st did not prove inactivity");
         }
+        anyhow::bail!("Yupana hook coverage for {name} is incomplete");
     }
     Ok(())
 }
@@ -1032,7 +1025,13 @@ mod hook_verification {
     }
 
     #[test]
+    fn active_hooks_must_fire() {
+        assert!(verify(&IDLE.replace("live ok 0", "live ok 1"), "ok").is_err());
+    }
+
+    #[test]
     fn configured_without_session() {
+        assert!(verify(&IDLE.replace("firing ok 0", "firing ok 1"), "not-in-use").is_err());
         verify(IDLE, "not-in-use").unwrap();
     }
 
@@ -1090,7 +1089,7 @@ mod hook_verification {
     #[test]
     fn live_and_direct_hooks_need_no_additional_check() {
         for body in [
-            IDLE.replace("live ok 0", "live ok 1"),
+            IDLE.replace("ok 0", "ok 1"),
             "codex: 2/2 yupana hook(s) in config.toml".into(),
         ] {
             verify_hooks_with(

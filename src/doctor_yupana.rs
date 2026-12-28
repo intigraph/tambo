@@ -45,18 +45,23 @@ pub(super) struct HarnessHooks {
     pub counts: Option<(u64, u64, u64)>,
 }
 
-fn number_before(text: &str, marker: &str) -> Option<u64> {
-    let head = text.split(marker).next()?;
-    head.split_whitespace().last()?.parse().ok()
+impl HarnessHooks {
+    pub(super) fn complete(&self) -> bool {
+        let total = self.items;
+        total > 0
+            && match (self.expected, self.counts) {
+                (Some(want), None) => total == want,
+                (None, Some(counts)) => counts == (total, total, total),
+                _ => false,
+            }
+    }
 }
 
-fn number_after(text: &str, marker: &str) -> Option<u64> {
-    let (_, tail) = text.split_once(marker)?;
-    tail.trim_start()
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
+fn count(value: &str) -> Option<u64> {
+    if !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
 }
 
 /// Parse `yupana hooks status`. Two shapes exist (yupana 0.19):
@@ -67,31 +72,37 @@ pub(super) fn parse_hooks_status(text: &str) -> Option<Vec<HarnessHooks>> {
     let mut harnesses = Vec::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let (harness, rest) = line.split_once(": ")?;
-        if harness.is_empty() || harness.contains(' ') {
+        if harness.is_empty()
+            || harness.contains(char::is_whitespace)
+            || harnesses
+                .iter()
+                .any(|h: &HarnessHooks| h.harness == harness)
+        {
             return None;
         }
-        let entry = if rest.contains("hook item(s)") {
-            let counts = match (
-                number_after(rest, "configured ok"),
-                number_after(rest, "live ok"),
-                number_after(rest, "firing ok"),
-            ) {
-                (Some(c), Some(l), Some(f)) => Some((c, l, f)),
-                _ => None,
-            };
+        let entry = if let Some((total, details)) = rest.split_once(" hook item(s) via st;") {
+            let mut fields = details.split(',').map(str::trim);
+            let configured = count(fields.next()?.strip_prefix("configured ok ")?)?;
+            let live = count(fields.next()?.strip_prefix("live ok ")?)?;
+            let firing = count(fields.next()?.strip_prefix("firing ok ")?)?;
+            if let Some(silent) = fields.next() {
+                count(silent.strip_prefix("silent ")?)?;
+                if fields.next().is_some() {
+                    return None;
+                }
+            }
             HarnessHooks {
                 harness: harness.to_owned(),
-                items: number_before(rest, "hook item(s)")?,
+                items: count(total)?,
                 expected: None,
-                counts,
+                counts: Some((configured, live, firing)),
             }
-        } else if rest.contains("yupana hook(s)") {
-            let fraction = rest.split_whitespace().next()?;
+        } else if let Some((fraction, _)) = rest.split_once(" yupana hook(s)") {
             let (have, want) = fraction.split_once('/')?;
             HarnessHooks {
                 harness: harness.to_owned(),
-                items: have.parse().ok()?,
-                expected: Some(want.parse().ok()?),
+                items: count(have)?,
+                expected: Some(count(want)?),
                 counts: None,
             }
         } else {
@@ -250,13 +261,9 @@ pub(super) fn guard_findings(
                     Finding::new(
                         Level::Warn,
                         format!("{subject} hooks {name}"),
-                        format!("{name} is present with 0 yupana hook items; it runs unguarded. Install them with `yupana hooks install --harness {name}`"),
+                        format!("incomplete hook coverage: {name} is present with 0 yupana hook items; it runs unguarded. Install them with `yupana hooks install --harness {name}`"),
                     )
-                } else if hooks.expected.is_some_and(|want| hooks.items < want)
-                    || hooks
-                        .counts
-                        .is_some_and(|(c, l, f)| c == 0 || l == 0 || f == 0)
-                {
+                } else if !hooks.complete() {
                     Finding::new(
                         Level::Warn,
                         format!("{subject} hooks {name}"),

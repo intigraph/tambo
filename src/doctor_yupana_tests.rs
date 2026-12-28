@@ -19,11 +19,11 @@ fn status(mode: &str, source: &str, auth: &str) -> String {
 const USER_CONFIG: &str = "/home/op/.config/bobbin/config.toml";
 
 const HOOKS_BOTH: &str =
-    "claude: 198 hook item(s) via st; configured ok 198, live ok 30, firing ok 20, silent 0\n\
-codex: 8 hook item(s) via st; configured ok 8, live ok 8, firing ok 4, silent 0\n";
+    "claude: 198 hook item(s) via st; configured ok 198, live ok 198, firing ok 198, silent 0\n\
+codex: 8 hook item(s) via st; configured ok 8, live ok 8, firing ok 8, silent 0\n";
 
 const HOOKS_CODEX_ZERO: &str =
-    "claude: 198 hook item(s) via st; configured ok 198, live ok 30, firing ok 20, silent 0\n\
+    "claude: 198 hook item(s) via st; configured ok 198, live ok 198, firing ok 198, silent 0\n\
 codex: 0 hook item(s) via st; configured ok 0, live ok 0, firing ok 0, silent 0\n";
 
 fn everywhere(_: &str) -> bool {
@@ -61,7 +61,7 @@ fn guarding_host_is_clean() {
         );
     }
     assert!(got.iter().any(|f| f.subject.ends_with("hooks codex")
-        && f.detail.contains("configured 8, live 8, firing 4")));
+        && f.detail.contains("configured 8, live 8, firing 8")));
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn hooks_status_parses_both_shapes() {
             harness: "claude".into(),
             items: 198,
             expected: None,
-            counts: Some((198, 30, 20))
+            counts: Some((198, 198, 198))
         }
     );
     let direct = parse_hooks_status("claude: 0/6 yupana hook(s) in /h/.claude/settings.json\ncodex: 2/2 yupana hook(s) in /h/.codex/config.toml\n").unwrap();
@@ -212,4 +212,79 @@ fn absent_signed_cache_warns() {
     assert!(warnings(&got)
         .iter()
         .any(|f| f.subject.ends_with("signed cache")));
+}
+
+fn check_coverage(codex: &str, expected: &str) {
+    let body =
+        format!("claude: 2 hook item(s) via st; configured ok 2, live ok 2, firing ok 2\n{codex}");
+    let got = guard_findings(
+        None,
+        &status("enforce", USER_CONFIG, "accepted"),
+        Some(&body),
+        &everywhere,
+    );
+    let result = super::super::verify_hooks_with(&body, everywhere, || {
+        panic!("unexpected inactivity check for {body}")
+    });
+    if expected == "complete" {
+        assert!(warnings(&got).is_empty(), "{got:?}");
+        result.unwrap();
+    } else {
+        assert!(
+            warnings(&got).iter().any(|f| f.detail.contains(expected)),
+            "{body}: {got:?}"
+        );
+        assert!(!got
+            .iter()
+            .any(|f| f.subject.ends_with("hooks codex") && f.level == Level::Ok));
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(expected), "{body}: {error}");
+    }
+}
+
+#[test]
+fn partial_or_inconsistent_counts_are_incomplete() {
+    for (c, l, f) in [
+        (1, 1, 1),
+        (1, 2, 2),
+        (2, 1, 2),
+        (2, 2, 1),
+        (2, 2, 0),
+        (2, 0, 2),
+        (3, 2, 2),
+        (2, 3, 2),
+        (2, 2, 3),
+    ] {
+        check_coverage(
+            &format!("codex: 2 hook item(s) via st; configured ok {c}, live ok {l}, firing ok {f}"),
+            "incomplete",
+        );
+    }
+    check_coverage(
+        "codex: 0 hook item(s) via st; configured ok 0, live ok 0, firing ok 0",
+        "incomplete",
+    );
+}
+
+#[test]
+fn missing_or_malformed_counts_are_unknown() {
+    for suffix in [
+        "",
+        "; configured ok 2, live ok x, firing ok 2",
+        "; configured ok 2, live ok 0",
+        "; configured ok 2, live ok 2, firing ok 2x",
+        "; configured ok 2, live ok 2, firing ok 2, firing ok 1",
+    ] {
+        check_coverage(&format!("codex: 2 hook item(s) via st{suffix}"), "UNKNOWN");
+    }
+}
+
+#[test]
+fn both_present_harnesses_need_one_complete_result() {
+    let complete = "codex: 2 hook item(s) via st; configured ok 2, live ok 2, firing ok 2";
+    check_coverage(complete, "complete");
+    check_coverage("", "UNKNOWN");
+    check_coverage(&format!("{complete}\n{complete}"), "UNKNOWN");
+    check_coverage("codex: 1/2 yupana hook(s) in config.toml", "incomplete");
+    check_coverage("codex: 2/2 yupana hook(s) in config.toml", "complete");
 }
