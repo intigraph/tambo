@@ -81,19 +81,22 @@ pub(super) fn parse_hooks_status(text: &str) -> Option<Vec<HarnessHooks>> {
             return None;
         }
         let entry = if let Some((total, details)) = rest.split_once(" hook item(s) via st;") {
+            let items = count(total)?;
             let mut fields = details.split(',').map(str::trim);
             let configured = count(fields.next()?.strip_prefix("configured ok ")?)?;
             let live = count(fields.next()?.strip_prefix("live ok ")?)?;
             let firing = count(fields.next()?.strip_prefix("firing ok ")?)?;
             if let Some(silent) = fields.next() {
-                count(silent.strip_prefix("silent ")?)?;
-                if fields.next().is_some() {
+                let silent = count(silent.strip_prefix("silent ")?)?;
+                // Firing and silent are mutually exclusive states of live hooks.
+                let observed = firing.checked_add(silent)?;
+                if observed > live || observed > items || fields.next().is_some() {
                     return None;
                 }
             }
             HarnessHooks {
                 harness: harness.to_owned(),
-                items: count(total)?,
+                items,
                 expected: None,
                 counts: Some((configured, live, firing)),
             }

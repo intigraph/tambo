@@ -288,3 +288,58 @@ fn both_present_harnesses_need_one_complete_result() {
     check_coverage("codex: 1/2 yupana hook(s) in config.toml", "incomplete");
     check_coverage("codex: 2/2 yupana hook(s) in config.toml", "complete");
 }
+
+#[test]
+fn silent_count_cannot_exceed_total() {
+    check_coverage(
+        "codex: 2 hook item(s) via st; configured ok 2, live ok 2, firing ok 2, silent 3",
+        "UNKNOWN",
+    );
+    check_coverage(
+        "codex: 2 hook item(s) via st; configured ok 2, live ok 3, firing ok 2, silent 1",
+        "UNKNOWN",
+    );
+}
+
+#[test]
+fn firing_and_silent_must_fit_live_hooks() {
+    check_coverage(
+        "codex: 2 hook item(s) via st; configured ok 2, live ok 2, firing ok 2, silent 1",
+        "UNKNOWN",
+    );
+    check_coverage(
+        "codex: 2 hook item(s) via st; configured ok 2, live ok 1, firing ok 1, silent 1",
+        "UNKNOWN",
+    );
+}
+
+#[test]
+fn silent_hooks_require_live_hooks_even_when_idle() {
+    check_coverage(
+        "codex: 1 hook item(s) via st; configured ok 1, live ok 0, firing ok 0, silent 1",
+        "UNKNOWN",
+    );
+}
+
+#[test]
+fn firing_and_silent_cannot_overflow() {
+    let n = u64::MAX;
+    check_coverage(
+        &format!("codex: {n} hook item(s) via st; configured ok {n}, live ok {n}, firing ok {n}, silent 1"),
+        "UNKNOWN",
+    );
+}
+
+#[test]
+fn valid_silent_counts_preserve_coverage_diagnostics() {
+    check_coverage(
+        "codex: 2 hook item(s) via st; configured ok 2, live ok 2, firing ok 2, silent 0",
+        "complete",
+    );
+    for live in [2, 3] {
+        check_coverage(
+            &format!("codex: 3 hook item(s) via st; configured ok 3, live ok {live}, firing ok 1, silent 1"),
+            "incomplete",
+        );
+    }
+}

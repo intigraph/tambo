@@ -1033,6 +1033,12 @@ mod hook_verification {
     fn configured_without_session() {
         assert!(verify(&IDLE.replace("firing ok 0", "firing ok 1"), "not-in-use").is_err());
         verify(IDLE, "not-in-use").unwrap();
+        verify(IDLE.trim_end_matches(", silent 0"), "not-in-use").unwrap();
+    }
+
+    #[test]
+    fn inactivity_cannot_excuse_silent_hooks() {
+        assert!(verify(&IDLE.replace("silent 0", "silent 1"), "not-in-use").is_err());
     }
 
     #[test]
