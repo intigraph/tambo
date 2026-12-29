@@ -5358,7 +5358,9 @@ echo demo
 "#,
     );
     let store = root.join("store");
+
     fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
     let path = store.join("shantytown.toml");
     let original = "# keep\n[startup]\nmode = 'lite'\n";
     fs::write(&path, original).unwrap();
@@ -5408,6 +5410,7 @@ echo demo
     recover("custom-2").failure();
     fs::remove_file(&path).unwrap();
     fs::create_dir(store.join("settings")).unwrap();
+    fs::set_permissions(store.join("settings"), fs::Permissions::from_mode(0o700)).unwrap();
     let legacy = store.join("settings/tmux-socket");
     fs::write(&legacy, "old").unwrap();
     recover("custom-2").failure();
