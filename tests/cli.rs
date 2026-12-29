@@ -5430,6 +5430,14 @@ echo demo
     fs::write(bin.join("st"), st).unwrap();
     recover("custom-2").success();
     assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+
+    fs::rename(&store, root.join("previous")).unwrap();
+    command(root, &bin)
+        .args(["apply", "--skip-install"])
+        .assert()
+        .success();
+    assert_eq!(store.metadata().unwrap().mode() & 0o777, 0o700);
+    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
 }
 
 #[test]
@@ -5517,6 +5525,10 @@ fi
     let pointer = link.symlink_metadata().unwrap().ino();
     let config = target.join("store/shantytown.toml");
     fs::write(&config, "# keep\n").unwrap();
+    for dir in [&target, &target.join("store")] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     let inode = config.metadata().unwrap().ino();
     recover(&link).failure();
     recover(&link.join(".")).failure();
@@ -5528,6 +5540,12 @@ fi
     let store = root.join("store");
     fs::create_dir(&store).unwrap();
     fs::write(store.join("shantytown.toml"), "# keep\n").unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(
+        store.join("shantytown.toml"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
     fs::write(root.join("swap"), "").unwrap();
     recover(&store).failure();
     assert_eq!(fs::read_link(&store).unwrap(), target.join("store"));
