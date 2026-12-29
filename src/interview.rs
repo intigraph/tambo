@@ -17,6 +17,8 @@ struct Draft {
     schema_version: u32,
     profile: Option<Profile>,
     crew: Option<CrewMode>,
+    shanty_root: Option<String>,
+    tmux_socket: Option<String>,
     intended_use: Option<String>,
     crew_count: Option<usize>,
     #[serde(default)]
@@ -106,6 +108,38 @@ pub fn guided<R: BufRead, W: Write>(
         draft.write(session_path)?;
     }
 
+    if matches!(draft.crew, Some(CrewMode::Shantytown | CrewMode::Both))
+        && draft.intended_use.is_none()
+    {
+        if draft.shanty_root.is_none() {
+            let root = ask(input, output, "Absolute Shantytown store (including .shanty) for a named socket [blank keeps existing or bare tmux, software only]: ", session_path)?;
+            if !root.is_empty() {
+                crate::model::ShantytownSetup {
+                    root: root.clone().into(),
+                    socket: "example".into(),
+                }
+                .validate()?;
+            }
+            draft.shanty_root = Some(root);
+            draft.write(session_path)?;
+        }
+        let root = draft.shanty_root.as_deref().unwrap();
+        if !root.is_empty() && draft.tmux_socket.is_none() {
+            let socket = ask(
+                input,
+                output,
+                "Exact tmux -L socket name used by this crew: ",
+                session_path,
+            )?;
+            crate::model::ShantytownSetup {
+                root: root.into(),
+                socket: socket.clone(),
+            }
+            .validate()?;
+            draft.tmux_socket = Some(socket);
+            draft.write(session_path)?;
+        }
+    }
     if draft.intended_use.is_none() {
         draft.intended_use = Some(ask(
             input,
@@ -257,6 +291,14 @@ pub fn guided<R: BufRead, W: Write>(
     } else {
         Plan::for_profile(profile)
     };
+    if let (Some(crew), Some(root), Some(socket)) =
+        (&mut plan.crew, draft.shanty_root, draft.tmux_socket)
+    {
+        crew.shantytown = Some(crate::model::ShantytownSetup {
+            root: root.into(),
+            socket,
+        });
+    }
     plan.intent = Some(InstallIntent {
         intended_use: draft.intended_use.clone().unwrap(),
         crew_members: draft.crew_members.clone(),

@@ -14,6 +14,22 @@ use crate::{
     model::{CrewMode, CrewRuntimeState, CrewSelection, State},
 };
 
+mod socket;
+pub use socket::configure_socket;
+
+pub(crate) fn preflight(plan: &crate::model::Plan) -> Result<()> {
+    if let Some(setup) = plan.crew.as_ref().and_then(|c| c.shantytown.as_ref()) {
+        socket::preflight(setup)?;
+        if let observed @ (Observed::Unreadable(_) | Observed::Version(_)) = shantytown_installed()
+        {
+            if matches!(shantytown_convergence(&observed), Convergence::Decline) {
+                bail!("socket setup unsupported: {}", decline_reason(&observed));
+            }
+        }
+    }
+    Ok(())
+}
+
 const SHANTYTOWN_VERSION: &str = "0.4.0";
 const SHANTYTOWN_WHEEL_SHA256: &str =
     "afd52cb5e2b8c67eef8fa7e3aa4e8c725419d0f1f3e84184d6a01b52134ca8ac";
@@ -36,6 +52,9 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
                 // Never install the older reviewed pin over a newer, unknown or
                 // unreadable st (aegis-fv4): that is a downgrade on a guess.
                 println!("shantytown: {}; not installed", decline_reason(&observed));
+                if selection.shantytown.is_some() {
+                    bail!("socket setup unsupported by this st version");
+                }
                 return apply_creel(selection, state, skip_install);
             }
             Convergence::Install => {
@@ -46,7 +65,11 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
             }
         }
         record(state, "shantytown", shantytown_version()?, false);
-        println!("shantytown: applied");
+        if let Some(setup) = &selection.shantytown {
+            configure_socket(setup)?;
+        } else {
+            println!("shantytown: applied software only; session readiness unverified");
+        }
     }
     apply_creel(selection, state, skip_install)
 }
@@ -66,8 +89,12 @@ fn apply_creel(selection: &CrewSelection, state: &mut State, skip_install: bool)
 pub fn verify(selection: &CrewSelection, evidence: &CrewEvidence, state: &mut State) -> Result<()> {
     if selects_shantytown(selection.mode) {
         let version = shantytown_version()?;
+        if let Some(setup) = &selection.shantytown {
+            socket::verify(setup)?;
+        } else {
+            println!("shantytown: verified software only; session readiness unverified");
+        }
         record(state, "shantytown", version, true);
-        println!("shantytown: verified");
     }
     if selects_creel(selection.mode) {
         verify_creel_bundle()?;
@@ -198,7 +225,7 @@ fn shantytown_convergence(observed: &Observed) -> Convergence {
         Observed::Unreadable(_) => return Convergence::Decline,
         Observed::Version(version) => version,
     };
-    if installed.starts_with(&format!("st {SHANTYTOWN_VERSION}")) {
+    if reviewed_version(installed) {
         return Convergence::Current;
     }
     match crate::release_update::behind_reviewed(installed, &format!("st {SHANTYTOWN_VERSION}")) {
@@ -240,10 +267,17 @@ fn shantytown_installed() -> Observed {
     }
 }
 
+fn reviewed_version(version: &str) -> bool {
+    version
+        .split_whitespace()
+        .take(2)
+        .eq(["st", SHANTYTOWN_VERSION])
+}
+
 fn shantytown_version() -> Result<String> {
     let output = checked("st", ["--version"], None)?;
     let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if !version.starts_with(&format!("st {SHANTYTOWN_VERSION}")) {
+    if !reviewed_version(&version) {
         bail!("Shantytown version is incompatible: {version}");
     }
     Ok(version)

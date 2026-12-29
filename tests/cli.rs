@@ -549,7 +549,7 @@ fn guided_interview_writes_the_same_reviewed_plan_as_plan_command() {
     let guided_root = tempfile::tempdir().unwrap();
     command(guided_root.path(), guided_root.path())
         .args(["init", "--guided"])
-        .write_stdin("crew\nboth\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
+        .write_stdin("crew\nboth\n\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
         .assert()
         .success()
         .stdout(predicate::str::contains(
@@ -5326,4 +5326,104 @@ exit 2
         .arg("update")
         .assert()
         .success();
+}
+
+#[test]
+fn crew_socket_plan_apply_and_recovery() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" = --version ]; then echo "st 0.4.0"; exit; fi
+test "$1" = --root
+test "$3 $4 $5 $6" = "--registry files roles --check"
+test -d "$2/crew"
+test -z "${TMUX:-}${SHANTY_TMUX_SOCKET:-}"
+grep -q 'socket = "custom-2"' "$2/shantytown.toml"
+"#,
+    );
+    fake_tool(
+        &bin,
+        "tmux",
+        r#"
+test -z "${TMUX:-}"
+test "$1 $2 $3" = "-L custom-2 list-sessions"
+echo demo
+"#,
+    );
+    let store = root.join("store");
+    fs::create_dir(&store).unwrap();
+    let path = store.join("shantytown.toml");
+    let original = "# keep\n[startup]\nmode = 'lite'\n";
+    fs::write(&path, original).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    command(root, &bin)
+        .args([
+            "plan",
+            "--profile",
+            "crew",
+            "--crew",
+            "shantytown",
+            "--shanty-root",
+        ])
+        .arg(&store)
+        .args(["--tmux-socket", "custom-2"])
+        .assert()
+        .success();
+    command(root, &bin)
+        .env("TMUX", "/other,1,2")
+        .env("SHANTY_TMUX_SOCKET", "other")
+        .args(["apply", "--skip-install"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("tmux sessions visible"));
+    assert!(fs::read_to_string(&path).unwrap().starts_with(original));
+    let meta = path.metadata().unwrap();
+    assert_eq!(meta.mode() & 0o777, 0o640);
+    let recover = |socket: &str| {
+        let mut cmd = command(root, &bin);
+        cmd.env_clear()
+            .env("HOME", root)
+            .env("PATH", path_with(&bin))
+            .args(["crew-socket", "--shanty-root"])
+            .arg(&store)
+            .args(["--tmux-socket", socket]);
+        cmd.assert()
+    };
+    recover("custom-2").success();
+    recover("other").failure();
+    assert_eq!(path.metadata().unwrap().ino(), meta.ino());
+    fs::write(&path, "[tmux]\nsocket = ''").unwrap();
+    recover("custom-2").failure();
+    fs::write(&path, "[bad").unwrap();
+    recover("custom-2").failure();
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(root.join("missing"), &path).unwrap();
+    recover("custom-2").failure();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(store.join("settings")).unwrap();
+    let legacy = store.join("settings/tmux-socket");
+    fs::write(&legacy, "old").unwrap();
+    recover("custom-2").failure();
+    fs::remove_file(legacy).unwrap();
+    recover("../bad").failure();
+    let st = fs::read_to_string(bin.join("st")).unwrap();
+    fake_tool(&bin, "st", "echo 'st 0.4.01'");
+    recover("custom-2").failure();
+    fake_tool(
+        &bin,
+        "st",
+        "if [ \"$1\" = --version ]; then echo 'st 0.4.0'; else echo fallback >&2; fi",
+    );
+    recover("custom-2").failure();
+    assert!(!path.exists());
+    fs::write(bin.join("st"), st).unwrap();
+    recover("custom-2").success();
+    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
 }
