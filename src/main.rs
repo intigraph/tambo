@@ -2,15 +2,15 @@
 // explicit old-command/version probes remain readable during the product rename.
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 #[cfg(unix)]
 use caboodle::harness_hooks;
 use caboodle::{
-    crew::CrewEvidence,
+    crew::{configure_socket, CrewEvidence},
     doctor,
     embedding::EmbeddingModel,
     emission, engine, interview,
-    model::{CrewMode, InstallIntent, Plan, Profile, QuipuFlavor, State},
+    model::{CrewMode, InstallIntent, Plan, Profile, QuipuFlavor, ShantytownSetup, State},
     observability, projection,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -174,6 +174,13 @@ enum Commands {
         #[arg(long, requires = "pack_hooks")]
         trust_file: Option<PathBuf>,
     },
+    /// Configure an existing Shantytown store without installing software or starting agents
+    CrewSocket {
+        #[arg(long)]
+        shanty_root: PathBuf,
+        #[arg(long)]
+        tmux_socket: String,
+    },
     /// Write a reviewable install plan without changing the machine
     Plan {
         #[arg(long, value_enum, default_value_t = ProfileArg::Retrieval)]
@@ -181,6 +188,12 @@ enum Commands {
         /// Crew runtime when --profile crew is selected
         #[arg(long, value_enum, default_value_t = CrewModeArg::Standalone)]
         crew: CrewModeArg,
+        /// Absolute Shantytown store directory (usually ends in .shanty)
+        #[arg(long, requires = "tmux_socket")]
+        shanty_root: Option<PathBuf>,
+        /// Explicit tmux -L name. Omit both options to leave sessions unmanaged
+        #[arg(long, requires = "shanty_root")]
+        tmux_socket: Option<String>,
         /// Reviewable intended-use, crew-theme, and ontology-question contract
         #[arg(long, default_value = "caboodle-intent.toml")]
         intent: PathBuf,
@@ -987,8 +1000,19 @@ fn main() -> Result<()> {
             let mut output_stream = stdout.lock();
             interview::guided(&mut input, &mut output_stream, &session, &output)?;
         }
+        Commands::CrewSocket {
+            shanty_root,
+            tmux_socket,
+        } => {
+            configure_socket(&ShantytownSetup {
+                root: shanty_root,
+                socket: tmux_socket,
+            })?;
+        }
         Commands::Plan {
             profile,
+            shanty_root,
+            tmux_socket,
             crew,
             intent,
             output,
@@ -1010,6 +1034,12 @@ fn main() -> Result<()> {
                 }
                 plan
             };
+            if let (Some(root), Some(socket)) = (shanty_root, tmux_socket) {
+                plan.crew
+                    .as_mut()
+                    .context("socket setup requires a Shantytown crew")?
+                    .shantytown = Some(ShantytownSetup { root, socket });
+            }
             plan.shares = shares;
             plan.quipu_db = quipu_db;
             plan.quipu_flavor = quipu_flavor.into();
