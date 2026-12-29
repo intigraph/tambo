@@ -14,7 +14,24 @@ use crate::{
     model::{CrewMode, CrewRuntimeState, CrewSelection, State},
 };
 
+#[cfg(unix)]
 mod socket;
+
+#[cfg(not(unix))]
+mod socket {
+    use crate::model::ShantytownSetup;
+    use anyhow::{bail, Result};
+
+    pub fn configure_socket(_: &ShantytownSetup) -> Result<()> {
+        bail!("named tmux setup requires Unix file permissions")
+    }
+    pub(super) fn preflight(setup: &ShantytownSetup, _: bool) -> Result<()> {
+        configure_socket(setup)
+    }
+    pub(super) use configure_socket as install;
+    pub(super) use configure_socket as verify;
+}
+
 pub use socket::configure_socket;
 
 pub(crate) fn preflight(plan: &crate::model::Plan) -> Result<()> {
@@ -67,7 +84,7 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
         }
         record(state, "shantytown", shantytown_version()?, false);
         if let Some(setup) = &selection.shantytown {
-            configure_socket(setup)?;
+            socket::install(setup)?;
         } else {
             println!("shantytown: applied software only; session readiness unverified");
         }

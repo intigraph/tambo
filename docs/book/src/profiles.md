@@ -168,6 +168,10 @@ in place and consult its help before changing anything.
 
 ### Repair an existing install
 
+Recovery requires an existing store. Only plan-based installation can create
+the store directory. For both workflows, use an absolute path with no
+symbolic links in any component.
+
 Find the original store and socket from the crew's launch settings. For
 example, if the crew was launched with `tmux -L shanty`, first confirm the
 expected session names on that server. Use the same user and tmux socket
