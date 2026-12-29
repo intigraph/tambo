@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.26](https://github.com/intigraph/tambo/compare/v0.19.25...v0.19.26) (2026-12-29)
+
+
+### Bug Fixes
+
+* **members:** bump seeds to 0.51.2 (aegis-1i5h1j.5) ([#471](https://github.com/intigraph/tambo/issues/471)) ([d0e083f](https://github.com/intigraph/tambo/commit/d0e083f63d7f40c7ed3bb540b86bc513816fe502))
+
 ## [0.19.25](https://github.com/intigraph/tambo/compare/v0.19.24...v0.19.25) (2026-12-28)
 
 
