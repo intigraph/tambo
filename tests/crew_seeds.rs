@@ -148,3 +148,68 @@ fn isolated_local_board_survives_a_fresh_shell() {
     let result: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
     assert_eq!(result["title"], "isolated test task");
 }
+
+#[test]
+fn invalid_board_input_never_reaches_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    for board in [
+        Board {
+            graph: "1:bad".into(),
+            ..remote()
+        },
+        Board {
+            prefix: "two words".into(),
+            ..remote()
+        },
+        Board {
+            location: Location::Quipu("https://user:secret@example.invalid".into()),
+            ..remote()
+        },
+        Board {
+            location: Location::Store("relative.db".into()),
+            ..remote()
+        },
+    ] {
+        assert!(apply(dir.path(), Some(&board), Path::new("/unused")).is_err());
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn bootstrap_uses_the_graph_reported_by_sd_and_never_repeats() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("crew");
+    let sd = dir.path().join("sd");
+    fs::write(&sd, r#"#!/bin/sh
+set -eu
+test "$HOME" = "$PWD"
+test -z "${SEEDS_QUIPU_URL-}${SEEDS_QUIPU_STORE-}${SEEDS_GRAPH-}${SHANTY_BACKEND-}"
+case "$*" in
+    "init --prefix crew --json")
+        mkdir .seeds
+        echo persistent >.seeds/project-id
+        echo '[project]' >.seeds/config.toml
+        echo '{"prefix":"crew","graph":"urn:example:generated"}' ;;
+    "export --to empty --store .seeds/seeds.db --graph urn:example:generated")
+        mkdir empty ;;
+    "import empty --store .seeds/seeds.db --graph urn:example:generated")
+        test -d empty
+        echo empty >.seeds/seeds.db ;;
+    "info --json")
+        printf '{"database_path":"%s/.seeds/seeds.db","config":{"issue_prefix":"crew"},"graph":"urn:example:generated","issue_count":0}' "$PWD" ;;
+    *) exit 1 ;;
+esac
+"#).unwrap();
+    fs::set_permissions(&sd, fs::Permissions::from_mode(0o700)).unwrap();
+    let board = apply(&root, None, &sd).unwrap();
+    assert_eq!(board.graph, "urn:example:generated");
+    assert_eq!(
+        board.location,
+        Location::Store(root.canonicalize().unwrap().join(".seeds/seeds.db"))
+    );
+    fs::remove_file(sd).unwrap();
+    assert_eq!(apply(&root, None, Path::new("/unused")).unwrap(), board);
+    assert_eq!(verify(&root, None).unwrap(), board);
+}

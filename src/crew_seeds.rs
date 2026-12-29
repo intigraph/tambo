@@ -40,7 +40,11 @@ impl Board {
         ensure!(
             self.graph
                 .split_once(':')
-                .is_some_and(|(scheme, rest)| !scheme.is_empty() && !rest.is_empty())
+                .is_some_and(|(scheme, rest)| !rest.is_empty()
+                    && scheme.starts_with(|ch: char| ch.is_ascii_alphabetic())
+                    && scheme
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')))
                 && !self
                     .graph
                     .contains(['<', '>', '"', '{', '}', '|', '^', '`', '\\'])
