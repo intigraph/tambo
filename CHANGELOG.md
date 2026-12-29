@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.20.0](https://github.com/intigraph/tambo/compare/v0.19.26...v0.20.0) (2026-12-29)
+
+
+### Features
+
+* **crew:** configure Seeds boards and initialize isolated local projects ([#474](https://github.com/intigraph/tambo/issues/474)) ([c5228ba](https://github.com/intigraph/tambo/commit/c5228ba7c62875711acb50da2c399c7bd1aea715))
+* **crew:** persist explicit Shantytown socket selections and verify configuration ([6fe5cb2](https://github.com/intigraph/tambo/commit/6fe5cb2dc7fe37799077c36daf24ed2f03517504))
+* **crew:** persist explicit Shantytown sockets for reconnect ([d013478](https://github.com/intigraph/tambo/commit/d01347874a19410fb2f6a66e34e0600b01fc53a7))
+
+
+### Bug Fixes
+
+* **crew:** bind socket recovery to an existing verified store ([#476](https://github.com/intigraph/tambo/issues/476)) ([b201d14](https://github.com/intigraph/tambo/commit/b201d144542b8627a5f648090885d18d6623e33d))
+* **crew:** validate socket plans before applying stack changes ([fac4a5c](https://github.com/intigraph/tambo/commit/fac4a5c0070c54a933bde10e2576ad9c8fb94760))
+
 ## [0.19.26](https://github.com/intigraph/tambo/compare/v0.19.25...v0.19.26) (2026-12-29)
 
 
