@@ -2,7 +2,7 @@
 // explicit old-command/version probes remain readable during the product rename.
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 #[cfg(unix)]
 use caboodle::harness_hooks;
 use caboodle::{
@@ -185,13 +185,13 @@ enum Commands {
     Plan {
         #[arg(long, value_enum, default_value_t = ProfileArg::Retrieval)]
         profile: ProfileArg,
-        /// Crew runtime when --profile crew is selected
-        #[arg(long, value_enum, default_value_t = CrewModeArg::Standalone)]
+        /// Crew runtime for crew and everything
+        #[arg(long, value_enum, default_value_t = CrewModeArg::Shantytown)]
         crew: CrewModeArg,
         /// Absolute Shantytown store directory (usually ends in .shanty)
         #[arg(long, requires = "tmux_socket")]
         shanty_root: Option<PathBuf>,
-        /// Explicit tmux -L name. Omit both options to leave sessions unmanaged
+        /// Explicit tmux -L name. Omit both options for automatic setup
         #[arg(long, requires = "shanty_root")]
         tmux_socket: Option<String>,
         /// Reviewable intended-use, crew-theme, and ontology-question contract
@@ -1025,21 +1025,11 @@ fn main() -> Result<()> {
         } => {
             let profile = Profile::from(profile);
             let crew: CrewMode = crew.into();
-            let mut plan = if profile == Profile::Crew {
-                Plan::for_crew(crew)
-            } else {
-                let mut plan = Plan::for_profile(profile);
-                if profile == Profile::Everything && crew != CrewMode::Standalone {
-                    plan.crew = Some(caboodle::model::CrewSelection::for_mode(crew));
-                }
-                plan
-            };
-            if let (Some(root), Some(socket)) = (shanty_root, tmux_socket) {
-                plan.crew
-                    .as_mut()
-                    .context("socket setup requires a Shantytown crew")?
-                    .shantytown = Some(ShantytownSetup { root, socket });
-            }
+            let mut plan = Plan::for_profile(profile);
+            let setup = shanty_root
+                .zip(tmux_socket)
+                .map(|(root, socket)| ShantytownSetup { root, socket });
+            caboodle::crew::plan_runtime(&mut plan, crew, setup)?;
             plan.shares = shares;
             plan.quipu_db = quipu_db;
             plan.quipu_flavor = quipu_flavor.into();

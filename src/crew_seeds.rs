@@ -177,7 +177,21 @@ fn select(env: &Table, requested: Option<&Board>) -> Result<Option<Board>> {
     }))
 }
 
-fn initialize(root: &Path, sd: &Path) -> Result<Board> {
+// Resolve before changing cwd and clearing the environment. Otherwise exec
+// can silently substitute a system sd for the one the installer verified.
+fn executable(sd: &Path) -> Result<PathBuf> {
+    if sd.is_absolute() {
+        return Ok(sd.to_owned());
+    }
+    let path = std::env::var_os("PATH");
+    let found = crate::adapter::which_all(sd.to_str().context("invalid sd name")?, path.as_deref())
+        .into_iter()
+        .next()
+        .context("sd not found on PATH")?;
+    Ok(std::env::current_dir()?.join(found))
+}
+
+fn initialize(root: &Path, sd: &Path) -> Result<(Board, tempfile::TempDir)> {
     for name in [".seeds", ".quipu"] {
         let path = root.join(name);
         ensure!(
@@ -185,9 +199,10 @@ fn initialize(root: &Path, sd: &Path) -> Result<Board> {
             "existing {name} needs explicit board selection"
         );
     }
+    let sd = executable(sd)?;
     let stage = tempfile::tempdir_in(root)?;
     let run = |args: &[&str]| -> Result<Vec<u8>> {
-        let output = Command::new(sd)
+        let output = Command::new(&sd)
             .args(args)
             .current_dir(stage.path())
             .env_clear()
@@ -234,53 +249,142 @@ fn initialize(root: &Path, sd: &Path) -> Result<Board> {
         location: Location::Store(stage.path().join(store)),
     };
     board.validate()?;
-    fs::rename(project, root.join(".seeds"))?;
+
     board.location = Location::Store(root.join(store));
-    Ok(board)
+    Ok((board, stage))
 }
 
 /// Select an explicit or persisted board, initializing only a fresh local deployment.
 /// Pass an absolute sd executable or a command name on PATH.
 pub fn apply(root: &Path, requested: Option<&Board>, sd: &Path) -> Result<Board> {
+    apply_with(root, requested, sd, None, |_| Ok(()))
+}
+
+fn selection(root: &Path, env: &Table, requested: Option<&Board>) -> Result<Option<Board>> {
+    let selected = select(env, requested)?;
+    let items = root.join("items");
+    ensure!(
+        !items.is_symlink() && (!items.try_exists()? || fs::read_dir(items)?.next().is_none()),
+        "existing file tasks require explicit migration"
+    );
+    if let Some(board) = &selected {
+        board.validate()?;
+    }
+    Ok(selected)
+}
+
+pub(crate) fn preflight(root: &Path) -> Result<()> {
+    let (_, doc) = read_config(root)?;
+    selection(root, doc["env"].as_table().unwrap(), None)?;
+    Ok(())
+}
+
+pub(crate) fn check_project(root: &Path, board: &Board, sd: &Path) -> Result<()> {
+    if let Location::Store(store) = &board.location {
+        let project = store
+            .parent()
+            .and_then(Path::parent)
+            .context("invalid Seeds store")?;
+        ensure!(
+            store == &project.join(".seeds/seeds.db")
+                && project.join(".seeds/project-id").is_file()
+                && project.join(".seeds/config.toml").is_file(),
+            "cannot verify Seeds project identity"
+        );
+        let info = Command::new(executable(sd)?)
+            .args(["info", "--json"])
+            .env_clear()
+            .env("HOME", root)
+            .current_dir(project)
+            .output()
+            .context("running sd info")?;
+        ensure!(info.status.success(), "sd info failed");
+        let info: serde_json::Value = serde_json::from_slice(&info.stdout)?;
+        ensure!(
+            info["graph"] == board.graph
+                && info["config"]["issue_prefix"] == board.prefix
+                && info["database_path"].as_str().map(Path::new) == Some(store),
+            "Seeds graph, prefix or store disagrees with sd info"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_with(
+    root: &Path,
+    requested: Option<&Board>,
+    sd: &Path,
+    socket: Option<(&str, Option<&str>)>,
+    check: impl FnOnce(&str) -> Result<()>,
+) -> Result<Board> {
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
     let (source, mut doc) = read_config(&root)?;
-    let env = doc["env"].as_table_mut().unwrap();
-    let selected = select(env, requested)?;
-    if env.get("SHANTY_BACKEND").is_none() {
-        let items = root.join("items");
-        ensure!(
-            !items.is_symlink() && (!items.try_exists()? || fs::read_dir(items)?.next().is_none()),
-            "existing file tasks require explicit migration"
-        );
-    }
-    let board = match selected {
-        Some(board) => board,
-        None => initialize(&root, sd)?,
-    };
-    board.validate()?;
     let mut changed = false;
+    if let Some((body, original)) = socket {
+        ensure!(
+            source.as_deref() == original,
+            "configuration changed during setup"
+        );
+        let proposed = body.parse::<DocumentMut>()?;
+        if doc.get("tmux").map_or(true, |t| t.get("socket").is_none()) {
+            doc["tmux"] = proposed["tmux"].clone();
+            changed = true;
+        }
+    }
+    let env = doc["env"].as_table_mut().unwrap();
+    let (board, stage) = match selection(&root, env, requested)? {
+        Some(board) => {
+            if socket.is_some() {
+                check_project(&root, &board, sd)?;
+            }
+            (board, None)
+        }
+        None => {
+            let (board, stage) = initialize(&root, sd)?;
+            (board, Some(stage))
+        }
+    };
     for (key, setting) in board.settings() {
         if !env.contains_key(key) {
             env.insert(key, value(setting));
             changed = true;
         }
     }
+    let body = doc.to_string();
+    check(&body)?;
     if changed {
         let path = root.join("shantytown.toml");
         let mut file = tempfile::NamedTempFile::new_in(&root)?;
-        file.write_all(doc.to_string().as_bytes())?;
+        file.write_all(body.as_bytes())?;
         file.as_file().sync_all()?;
-        if let Some(original) = source {
+        if let Some(original) = &source {
             ensure!(
-                fs::read_to_string(&path)? == original,
+                fs::read_to_string(&path)? == *original,
                 "shantytown.toml changed during setup"
             );
             file.as_file()
                 .set_permissions(fs::metadata(&path)?.permissions())?;
-            file.persist(path)?;
+        }
+        let project = root.join(".seeds");
+        if let Some(stage) = &stage {
+            ensure!(
+                !project.try_exists()? && !project.is_symlink(),
+                "Seeds project appeared during setup"
+            );
+            fs::rename(stage.path().join(".seeds"), &project)?;
+        }
+        let result = if source.is_some() {
+            file.persist(path)
         } else {
-            file.persist_noclobber(path)?;
+            file.persist_noclobber(path)
+        };
+        if let Err(error) = result {
+            if let Some(stage) = stage {
+                fs::rename(project, stage.path().join(".seeds"))
+                    .context("restore staged Seeds project")?;
+            }
+            return Err(error.into());
         }
     }
     verify(&root, Some(&board))

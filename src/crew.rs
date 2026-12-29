@@ -11,14 +11,36 @@ use serde::Deserialize;
 
 use crate::{
     adapter::{checked, download_https},
-    model::{CrewMode, CrewRuntimeState, CrewSelection, State},
+    model::{CrewMode, CrewRuntimeState, CrewSelection, Plan, Profile, ShantytownSetup, State},
 };
 
 mod socket;
 pub use socket::configure_socket;
 
+pub fn plan_runtime(plan: &mut Plan, mode: CrewMode, setup: Option<ShantytownSetup>) -> Result<()> {
+    if !matches!(plan.profile, Profile::Crew | Profile::Everything) {
+        anyhow::ensure!(setup.is_none(), "socket setup requires a Shantytown crew");
+        return Ok(());
+    }
+    let mut selection = CrewSelection::for_mode(mode);
+    selection.shantytown = match setup {
+        None if selects_shantytown(mode) => Some(socket::discover()?),
+        other => other,
+    };
+    plan.crew = Some(selection);
+    Ok(())
+}
+
+fn deployment(selection: &CrewSelection) -> Result<ShantytownSetup> {
+    selection
+        .shantytown
+        .clone()
+        .map_or_else(socket::discover, Ok)
+}
+
 pub(crate) fn preflight(plan: &crate::model::Plan) -> Result<()> {
-    if let Some(setup) = plan.crew.as_ref().and_then(|c| c.shantytown.as_ref()) {
+    if let Some(selection) = plan.crew.as_ref().filter(|c| selects_shantytown(c.mode)) {
+        let setup = &deployment(selection)?;
         let observed = shantytown_installed();
         match shantytown_convergence(&observed) {
             Convergence::Decline => {
@@ -50,13 +72,10 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
         match shantytown_convergence(&observed) {
             Convergence::Current => {}
             Convergence::Decline => {
-                // Never install the older reviewed pin over a newer, unknown or
-                // unreadable st (aegis-fv4): that is a downgrade on a guess.
-                println!("shantytown: {}; not installed", decline_reason(&observed));
-                if selection.shantytown.is_some() {
-                    bail!("socket setup unsupported by this st version");
-                }
-                return apply_creel(selection, state, skip_install);
+                bail!(
+                    "Shantytown setup unsupported: {}",
+                    decline_reason(&observed)
+                )
             }
             Convergence::Install => {
                 if skip_install {
@@ -65,12 +84,9 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
                 install_shantytown()?;
             }
         }
-        record(state, "shantytown", shantytown_version()?, false);
-        if let Some(setup) = &selection.shantytown {
-            configure_socket(setup)?;
-        } else {
-            println!("shantytown: applied software only; session readiness unverified");
-        }
+        let version = shantytown_version()?;
+        socket::configure(&deployment(selection)?)?;
+        record(state, "shantytown", version, false);
     }
     apply_creel(selection, state, skip_install)
 }
@@ -90,11 +106,7 @@ fn apply_creel(selection: &CrewSelection, state: &mut State, skip_install: bool)
 pub fn verify(selection: &CrewSelection, evidence: &CrewEvidence, state: &mut State) -> Result<()> {
     if selects_shantytown(selection.mode) {
         let version = shantytown_version()?;
-        if let Some(setup) = &selection.shantytown {
-            socket::verify(setup)?;
-        } else {
-            println!("shantytown: verified software only; session readiness unverified");
-        }
+        socket::verify_deployment(&deployment(selection)?)?;
         record(state, "shantytown", version, true);
     }
     if selects_creel(selection.mode) {
@@ -119,11 +131,11 @@ pub fn check_updates(selection: &CrewSelection) -> bool {
         match (shantytown_version(), shantytown_installed()) {
             (Ok(version), _) => {
                 println!("shantytown: software current ({version})");
-                if let Some(setup) = &selection.shantytown {
-                    if let Err(error) = socket::verify(setup) {
-                        println!("shantytown: socket configuration needs attention ({error:#})");
-                        current = false;
-                    }
+                if let Err(error) =
+                    deployment(selection).and_then(|setup| socket::verify_deployment(&setup))
+                {
+                    println!("shantytown: configuration needs attention ({error:#})");
+                    current = false;
                 }
             }
             (Err(error), Observed::Absent) => {

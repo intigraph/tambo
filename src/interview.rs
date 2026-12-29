@@ -97,11 +97,11 @@ pub fn guided<R: BufRead, W: Write>(
     let profile = draft
         .profile
         .context("interview profile was not recorded")?;
-    if profile == Profile::Crew && draft.crew.is_none() {
+    if matches!(profile, Profile::Crew | Profile::Everything) && draft.crew.is_none() {
         let answer = ask(
             input,
             output,
-            "crew [shantytown/creel/both/standalone]: ",
+            "crew [shantytown/creel/both/standalone] (Enter for automatic setup): ",
             session_path,
         )?;
         draft.crew = Some(parse_crew(&answer)?);
@@ -111,15 +111,8 @@ pub fn guided<R: BufRead, W: Write>(
     if matches!(draft.crew, Some(CrewMode::Shantytown | CrewMode::Both))
         && draft.intended_use.is_none()
     {
-        if draft.shanty_root.is_none() {
-            let root = ask(input, output, "Absolute Shantytown store (including .shanty) for a named socket [blank keeps existing or bare tmux, software only]: ", session_path)?;
-            if !root.is_empty() {
-                crate::model::ShantytownSetup::validate_root(Path::new(&root))?;
-            }
-            draft.shanty_root = Some(root);
-            draft.write(session_path)?;
-        }
-        let root = draft.shanty_root.as_deref().unwrap();
+        // Resume older drafts that already selected an explicit store.
+        let root = draft.shanty_root.as_deref().unwrap_or_default();
         if !root.is_empty() && draft.tmux_socket.is_none() {
             let socket = ask(
                 input,
@@ -282,19 +275,15 @@ pub fn guided<R: BufRead, W: Write>(
         draft.write(session_path)?;
     }
 
-    let mut plan = if profile == Profile::Crew {
-        Plan::for_crew(draft.crew.context("crew profile requires a crew answer")?)
-    } else {
-        Plan::for_profile(profile)
-    };
-    if let (Some(crew), Some(root), Some(socket)) =
-        (&mut plan.crew, draft.shanty_root, draft.tmux_socket)
-    {
-        crew.shantytown = Some(crate::model::ShantytownSetup {
+    let mut plan = Plan::for_profile(profile);
+    let setup = draft
+        .shanty_root
+        .zip(draft.tmux_socket)
+        .map(|(root, socket)| crate::model::ShantytownSetup {
             root: root.into(),
             socket,
         });
-    }
+    crate::crew::plan_runtime(&mut plan, draft.crew.unwrap_or(CrewMode::Shantytown), setup)?;
     plan.intent = Some(InstallIntent {
         intended_use: draft.intended_use.clone().unwrap(),
         crew_members: draft.crew_members.clone(),
@@ -346,7 +335,7 @@ fn parse_count(answer: &str, noun: &str) -> Result<usize> {
 
 fn parse_crew(answer: &str) -> Result<CrewMode> {
     match answer.to_ascii_lowercase().as_str() {
-        "shantytown" => Ok(CrewMode::Shantytown),
+        "" | "shantytown" => Ok(CrewMode::Shantytown),
         "creel" => Ok(CrewMode::Creel),
         "both" => Ok(CrewMode::Both),
         "standalone" => Ok(CrewMode::Standalone),

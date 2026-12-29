@@ -140,63 +140,66 @@ three-proofs rule forbids. When that contract lands, the round-trip
 (auto-embedded episode against an isolated store, absent-control first,
 search finds it) is the check that belongs here.
 
-## Reconnect to a Shantytown crew
+## Install and reconnect to a crew
 
-A software-only install checks the reviewed `st` version and leaves tmux alone.
-Use that option for the default server (bare tmux) or to keep an existing
-configuration unmanaged. Tambo never chooses a socket from the current pane.
-For a named server, give `tambo init --guided` the absolute store directory
-and the exact name passed to `tmux -L`. For a scripted install with an intent
-file, use the same pair in the plan.
+For `crew` and `everything`, press Enter at the crew question in
+`tambo init --guided`. With an intent file, the equivalent scripted setup is
 
 ```sh
-store="$HOME/project/.shanty"
-tambo plan --profile crew --crew shantytown --shanty-root "$store" --tmux-socket example-pool
+tambo plan --profile crew
 tambo install
 ```
 
-The plan records `root` and `socket` under `[crew.shantytown]`. This also works
-with `--crew both`. The store's parent must exist. Tambo can create the store
-and writes only the socket setting in its `shantytown.toml`. It checks the
-configuration with the reviewed Shantytown 0.4.0 in an empty test registry.
-The upstream 0.4.0 tag supports this socket and attach workflow but lacks
-the separate `st ops hooks` interface. A full stack install that needs hook
-registration or verification will report that failure even after the socket
-is configured. The recovery command below needs no hook registration.
-Other versions may differ. If Tambo refuses an installed version, leave it
-in place and consult its help before changing anything.
+Install tmux first. The crew runtime requires a Shantytown release with
+Seeds, read-only attach and hook registration support. **Compatibility
+warning** — the old 0.4.0 pin lacks the hook interface. Full installation
+requires the updated reviewed pin. A successful socket check alone does
+not establish compatibility.
 
-### Repair an existing install
+The plan records the absolute store and named tmux socket. Tambo follows
+the active Shantytown root, a local `.shanty` found walking up from the
+working directory, or the existing root pointer. On a fresh host it uses
+`~/.shanty` and socket `shanty`. The pointer lives at
+`~/.config/shantytown/root` (under `$XDG_CONFIG_HOME` when set).
+Use the same user, configuration directory and tmux socket directory in
+the next shell. A different active deployment takes precedence over the
+pointer. Resolve conflicts before installing.
 
-Find the original store and socket from the crew's launch settings. For
-example, if the crew was launched with `tmux -L shanty`, first confirm the
-expected session names on that server. Use the same user and tmux socket
-directory in both shells.
+Tambo stages a local Seeds project with prefix `crew`, takes the graph
+from `sd init` and checks the project with `sd info`. It writes the socket,
+backend, store, graph and both clients' prefixes together in
+`shantytown.toml`. On a fresh deployment it also prepares a Codex worker
+settings file for hook registration. Installation starts no agents.
+Existing custom sockets are preserved. For an explicit selection supply
+both `--shanty-root` and `--tmux-socket` to `tambo plan`.
+`--crew both` adds Creel. Use `--crew creel` or `--crew standalone` to
+leave Shantytown setup out.
 
-```sh
-store="$HOME/project/.shanty"
-tmux -L shanty list-sessions
-tambo crew-socket --shanty-root "$store" --tmux-socket shanty
-```
-
-Stop if the sessions are missing. Check the store, server name and
-`TMUX_TMPDIR` before retrying. Do not restart the crew or kill a server.
-A conflicting or explicitly empty socket in `[tmux]` or
-`settings/tmux-socket` needs manual review. Back up the configuration and
-resolve the discrepancy before retrying. The recovery command leaves agents
-and sessions running and does not update saved plans.
-
-In a fresh shell outside tmux, set the store again and replace `demo` with
-the registered name. Shantytown 0.4.0 supports the following check.
+After a crew member has started, open a new shell outside the project.
+Substitute a real member name and work item ID.
 
 ```sh
-store="$HOME/project/.shanty"
-st --root "$store" attach --no-start demo
+st work item show "$item"
+st attach --no-start -r "$member"
 ```
 
-A visible server only proves that sessions exist. The agent's card must
-also name a live pane. Plain attach can start a missing agent. On other
-versions check `st attach --help` for `--no-start` before attempting this.
-To reproduce the check without a live server, run
-`sh scripts/test-crew-socket.sh /absolute/path/to/tambo /absolute/path/to/st`
-with the reviewed virtual environment's st executable.
+### Recovery
+
+* For missing tools or rejected configuration, correct the reported
+  problem and rerun `tambo apply` followed by `tambo verify`. Reapplying
+  reuses the selected project. `tambo update` can restore a missing pointer.
+* If file tasks exist, back them up and migrate and verify them before
+  switching trackers. Tambo never imports or deletes them automatically.
+* For a graph mismatch or an existing unselected project, inspect
+  `sd info --json` in the original project. Restore the verified graph,
+  prefix and store together. Never guess a graph from a prefix.
+* If attach cannot find the expected pane, check
+  `tmux -L shanty list-sessions` using the recorded socket. Do not kill
+  or restart the server. The socket-only repair command
+  `tambo crew-socket --shanty-root "$store" --tmux-socket "$socket"`
+  leaves the board and saved plan unchanged.
+
+To test with real Shantytown, Seeds and tmux on PATH, run
+`cargo test --test cli crew_live_clean_shell -- --ignored`.
+The test uses a temporary home, a private tmux socket directory, a synthetic
+card and a local board. Other stack programs use test fixtures.

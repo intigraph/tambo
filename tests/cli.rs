@@ -69,6 +69,10 @@ fn command(root: &Path, bin: &Path) -> Command {
 }
 
 fn command_named(root: &Path, bin: &Path, name: &str) -> Command {
+    fixture_command(root, bin, Command::cargo_bin(name).unwrap())
+}
+
+fn fixture_command(root: &Path, bin: &Path, mut command: Command) -> Command {
     let plan_path = root.join("caboodle-plan.toml");
     if let Ok(mut plan) = caboodle::model::Plan::read(&plan_path) {
         if plan.tools.contains(&caboodle::model::ToolName::Yupana) && plan.yupana_guard.is_none() {
@@ -139,7 +143,6 @@ expected = "fixture-result"
         )
         .unwrap();
     }
-    let mut command = Command::cargo_bin(name).unwrap();
     command
         .current_dir(root)
         .env("HOME", root)
@@ -147,6 +150,8 @@ expected = "fixture-result"
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")
         .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TMUX_TMPDIR", root)
         .env_remove("SHANTY_AGENT")
         .env_remove("SHANTY_ROOT")
         .env_remove("QUIPU_AUTH_TOKEN")
@@ -170,6 +175,7 @@ expected = "fixture-result"
 }
 
 fn install_fakes(root: &Path, bin: &Path) {
+    fake_tool(bin, "tmux", "test \"$1\" = -V || exit 1");
     let credential_dir = root.join(".config/quipu");
     fs::create_dir_all(&credential_dir).unwrap();
     fs::set_permissions(&credential_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -286,6 +292,7 @@ exit 2
         // name read from the bundle it was given (aegis-u1ybxo), and logs it.
         // `ops hooks check --json` reports every registered bundle configured.
         "if [ \"${1:-}\" = --version ]; then echo 'st 0.4.0 (test)'; exit 0; fi\n\
+         if [ \"$1\" = --root ]; then test \"$6\" = --check || test \"${7:-}\" = --check; exit; fi\n\
          if [ \"${1:-} ${2:-} ${3:-}\" = 'ops hooks register' ]; then\n\
            n=$(sed -n 's/.*\"name\": *\"\\([^\"]*\\)\".*/\\1/p' \"$4\" | head -n 1)\n\
            v=$(sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$4\" | head -n 1)\n\
@@ -393,6 +400,11 @@ exit 2
             r#"
 case "${{1:-}}" in
   --help) echo 'seeds is the beads-compatible tracker for the quipu stack (test)'; exit 0 ;;
+  init) mkdir .seeds; echo project > .seeds/project-id; touch .seeds/config.toml
+    echo '{{"prefix":"crew","graph":"urn:test:crew"}}'; exit 0 ;;
+  export) mkdir empty; exit 0 ;;
+  import) echo store > .seeds/seeds.db; exit 0 ;;
+  info) printf '{{"database_path":"%s/.seeds/seeds.db","graph":"urn:test:crew","config":{{"issue_prefix":"crew"}},"issue_count":0}}' "$PWD"; exit 0 ;;
   --version) echo 'sd {version} (seeds)'; exit 0 ;;
   create) printf '%s\n' "$2" >> .sd-fake-seeds; echo "created $2"; exit 0 ;;
   list) cat .sd-fake-seeds 2>/dev/null || echo 'no matching seeds'; exit 0 ;;
@@ -549,7 +561,7 @@ fn guided_interview_writes_the_same_reviewed_plan_as_plan_command() {
     let guided_root = tempfile::tempdir().unwrap();
     command(guided_root.path(), guided_root.path())
         .args(["init", "--guided"])
-        .write_stdin("crew\nboth\n\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
+        .write_stdin("crew\nboth\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
         .assert()
         .success()
         .stdout(predicate::str::contains(
@@ -561,6 +573,7 @@ fn guided_interview_writes_the_same_reviewed_plan_as_plan_command() {
 
     let direct_root = tempfile::tempdir().unwrap();
     command(direct_root.path(), direct_root.path())
+        .env("HOME", guided_root.path())
         .args(["plan", "--profile", "crew", "--crew", "both"])
         .assert()
         .success();
@@ -731,7 +744,7 @@ fn code_intel_and_everything_profiles_expand_the_verified_corpus() {
     assert!(!code.contains("\"desire-path\""));
 
     command(root.path(), &bin)
-        .args(["plan", "--profile", "everything"])
+        .args(["plan", "--profile", "everything", "--crew", "standalone"])
         .assert()
         .success();
     // This test verifies without applying; give the fake dp the bd -> sd rule
@@ -1273,7 +1286,7 @@ fn check_updates_accepts_current_path_despite_stale_cargo_copy() {
 
     command(root.path(), &bin)
         .env("CARGO_HOME", root.path().join("cargo"))
-        .args(["plan", "--profile", "everything"])
+        .args(["plan", "--profile", "everything", "--crew", "standalone"])
         .assert()
         .success();
     command(root.path(), &bin)
@@ -1961,9 +1974,9 @@ fn crew_apply_never_downgrades_a_newer_shantytown() {
     command(root.path(), &bin)
         .arg("apply")
         .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "shantytown: ahead of reviewed pin; downgrade refused (installed: st 0.7.0 (a9a0136-dirty))",
+        .failure()
+        .stderr(predicate::str::contains(
+            "ahead of reviewed pin; downgrade refused (installed: st 0.7.0 (a9a0136-dirty))",
         ));
     let downloads = fs::read_to_string(root.path().join("curl.log")).unwrap_or_default();
     assert!(!downloads.contains("shantytown"), "{downloads}");
@@ -2000,13 +2013,11 @@ fn crew_apply_refuses_to_replace_a_present_st_whose_version_fails() {
     command(root.path(), &bin)
         .arg("apply")
         .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "shantytown: present but its version is unreadable",
+        .failure()
+        .stderr(predicate::str::contains(
+            "present but its version is unreadable",
         ))
-        .stdout(predicate::str::contains(
-            "refusing to replace it; not installed",
-        ));
+        .stderr(predicate::str::contains("refusing to replace it"));
     let downloads = fs::read_to_string(root.path().join("curl.log")).unwrap_or_default();
     assert!(!downloads.contains("shantytown"), "{downloads}");
     assert!(fs::symlink_metadata(root.path().join(".cargo/bin/st")).is_err());
@@ -5344,7 +5355,10 @@ fn crew_socket_plan_apply_and_recovery() {
 if [ "$1" = --version ]; then echo "st 0.4.0"; exit; fi
 if [ "$1" = ops ]; then exec st-hooks "$@"; fi
 test "$1" = --root
-test "$3 $4 $5 $6" = "--registry files roles --check"
+case "$*" in
+    *" --registry files roles --check"|*" --registry files fleet roles --check") ;;
+    *) exit 1 ;;
+esac
 test -d "$2/crew"
 test -z "${TMUX:-}${SHANTY_TMUX_SOCKET:-}"
 grep -q 'socket = "custom-2"' "$2/shantytown.toml"
@@ -5354,6 +5368,7 @@ grep -q 'socket = "custom-2"' "$2/shantytown.toml"
         &bin,
         "tmux",
         r#"
+[ "$1" != -V ] || exit 0
 test -z "${TMUX:-}"
 test "$1 $2 $3" = "-L custom-2 list-sessions"
 echo demo
@@ -5410,7 +5425,7 @@ echo demo
     std::os::unix::fs::symlink(root.join("missing"), &path).unwrap();
     recover("custom-2").failure();
     fs::remove_file(&path).unwrap();
-    fs::create_dir(store.join("settings")).unwrap();
+    fs::create_dir_all(store.join("settings")).unwrap();
     fs::set_permissions(store.join("settings"), fs::Permissions::from_mode(0o700)).unwrap();
     let legacy = store.join("settings/tmux-socket");
     fs::write(&legacy, "old").unwrap();
@@ -5436,12 +5451,8 @@ echo demo
 fn crew_socket_guided_resume_and_plan_constraints() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    command(root, root)
-        .args(["init", "--guided"])
-        .write_stdin("crew\nshantytown\n/example/.shanty\n")
-        .assert()
-        .failure()
-        .stdout(predicate::str::contains("tmux -L"));
+    fs::create_dir(root.join(".caboodle")).unwrap();
+    fs::write(root.join(".caboodle/interview.toml"), "schema_version = 1\nprofile = 'crew'\ncrew = 'shantytown'\nshanty_root = '/example/.shanty'\n").unwrap();
     command(root, root).args(["init", "--guided"])
         .write_stdin("blue\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
         .assert().success();
@@ -5476,4 +5487,171 @@ fn crew_socket_guided_resume_and_plan_constraints() {
             .failure();
     }
     assert_eq!(fs::read_to_string(path).unwrap(), plan);
+}
+
+#[test]
+#[ignore = "requires reviewed st, sd, tmux and python3 on PATH"]
+fn crew_live_clean_shell() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    for name in ["st", "sd", "tmux"] {
+        fs::remove_file(bin.join(name)).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let mut cmd = Command::cargo_bin("tambo").unwrap();
+        cmd.env_clear();
+        fixture_command(root, &bin, cmd)
+            .args(args)
+            .assert()
+            .success();
+    };
+    run(&["plan", "--profile", "crew"]);
+    run(&["install", "--skip-install"]);
+    let store = root.join(".shanty");
+    let id = fs::read(store.join(".seeds/project-id")).unwrap();
+    run(&["apply", "--skip-install"]);
+    run(&["verify"]);
+    run(&["update"]);
+    assert_eq!(fs::read(store.join(".seeds/project-id")).unwrap(), id);
+    let unrelated = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    Command::new("python3")
+        .env_clear()
+        .env("HOME", root)
+        .env("TERM", "xterm")
+        .env("TMUX_TMPDIR", sockets.path())
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .current_dir(unrelated.path())
+        .arg("-c")
+        .arg(include_str!("crew_live.py"))
+        .assert()
+        .success();
+}
+
+#[test]
+fn crew_default_installs_and_repairs_pointer_without_replacing_project() {
+    for profile in ["crew", "everything"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let bin = root.join("bin");
+        fs::create_dir(&bin).unwrap();
+        install_fakes(root, &bin);
+        let store = root.join(".shanty");
+        let config = store.join("shantytown.toml");
+        let pointer = root.join(".config/shantytown/root");
+        let run = |args: &[&str]| command(root, &bin).args(args).assert();
+        run(&["plan", "--profile", profile]).success();
+        let plan = fs::read_to_string(root.join("caboodle-plan.toml")).unwrap();
+        assert!(plan.contains("[crew.shantytown]") && plan.contains("socket = \"shanty\""));
+        assert!(!store.exists());
+        run(&["install", "--skip-install"]).success();
+        let settings = fs::read_to_string(&config).unwrap();
+        let doc: toml::Table = toml::from_str(&settings).unwrap();
+        assert_eq!(doc["tmux"]["socket"].as_str(), Some("shanty"));
+        for (key, value) in [
+            ("SEEDS_GRAPH", "urn:test:crew"),
+            ("SHANTY_BACKEND", "seeds"),
+            ("SEEDS_PREFIX", "crew"),
+            ("SHANTY_SD_PREFIX", "crew"),
+        ] {
+            assert_eq!(doc["env"][key].as_str(), Some(value));
+        }
+        fs::remove_file(&pointer).unwrap();
+        run(&["check-updates"]).failure();
+        run(&["update"]).success();
+        assert_eq!(
+            fs::read_to_string(pointer).unwrap().trim(),
+            store.to_str().unwrap()
+        );
+        assert_eq!(fs::read_to_string(&config).unwrap(), settings);
+        let wrong = settings.replace("urn:test:crew", "urn:test:wrong");
+        fs::write(&config, &wrong).unwrap();
+        for action in ["verify", "apply", "update"] {
+            run(&[action])
+                .failure()
+                .stderr(predicate::str::contains("disagrees with sd info"));
+            assert_eq!(fs::read_to_string(&config).unwrap(), wrong);
+        }
+    }
+}
+
+#[test]
+fn crew_default_preserves_socket_and_recovers_after_refused_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    let store = root.join(".shanty");
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = store.join("shantytown.toml");
+    let existing = "[tmux]\nsocket = 'blue'\n";
+    fs::write(&config, existing).unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    command(root, &bin)
+        .args(["plan", "--profile", "crew"])
+        .assert()
+        .success();
+    let apply = || {
+        command(root, &bin)
+            .args(["apply", "--skip-install"])
+            .assert()
+    };
+    let items = store.join("items");
+    fs::create_dir(&items).unwrap();
+    fs::write(items.join("task.json"), "keep").unwrap();
+    apply()
+        .failure()
+        .stderr(predicate::str::contains("file tasks"));
+    fs::rename(&items, root.join("archived")).unwrap();
+    let tmux = fs::read(bin.join("tmux")).unwrap();
+    fake_tool(&bin, "tmux", "exit 127");
+    apply()
+        .failure()
+        .stderr(predicate::str::contains("requires tmux"));
+    fs::write(bin.join("tmux"), tmux).unwrap();
+    fs::rename(bin.join("st"), bin.join("st-original")).unwrap();
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" = --root ] && grep -q SHANTY_BACKEND "$2/shantytown.toml"; then exit 1; fi
+exec st-original "$@"
+"#,
+    );
+    apply()
+        .failure()
+        .stderr(predicate::str::contains("st rejected"));
+    assert!(!store.join(".seeds").exists());
+    assert!(!root.join(".config/shantytown/root").exists());
+    assert_eq!(fs::read_to_string(&config).unwrap(), existing);
+    fs::rename(bin.join("st-original"), bin.join("st")).unwrap();
+    apply().success();
+    assert!(fs::read_to_string(config).unwrap().starts_with(existing));
+    assert_eq!(
+        fs::read_to_string(root.join("archived/task.json")).unwrap(),
+        "keep"
+    );
+}
+
+#[test]
+fn crew_guided_defaults_match_scripted_plans() {
+    for profile in ["crew", "everything"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        command(root,root).args(["init","--guided"])
+            .write_stdin(format!("{profile}\n\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE {{ ?s ?p ?o }}\nfixture-result\n"))
+            .assert().success().stdout(predicate::str::contains("tmux -L").not());
+        command(root, root)
+            .args(["plan", "--profile", profile, "--output", "scripted.toml"])
+            .assert()
+            .success();
+        let read = |file: &str| caboodle::model::Plan::read(&root.join(file)).unwrap().crew;
+        assert_eq!(read("caboodle-plan.toml"), read("scripted.toml"));
+        assert!(!root.join(".shanty").exists());
+    }
 }
