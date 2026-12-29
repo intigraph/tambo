@@ -5477,3 +5477,69 @@ fn crew_socket_guided_resume_and_plan_constraints() {
     }
     assert_eq!(fs::read_to_string(path).unwrap(), plan);
 }
+
+#[test]
+fn crew_socket_refuses_missing_and_redirected_stores() {
+    use std::os::unix::fs::{symlink, MetadataExt};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" = --version ]; then echo "st 0.4.0"; exit; fi
+if [ -f "$HOME/swap" ]; then
+    mv "$HOME/store" "$HOME/saved"
+    ln -s "$HOME/target/store" "$HOME/store"
+    rm "$HOME/swap"
+fi
+"#,
+    );
+    fake_tool(&bin, "tmux", "exit 1");
+    let recover = |store: &Path| {
+        command(&root, &bin)
+            .env("HOME", &root)
+            .args(["crew-socket", "--shanty-root"])
+            .arg(store)
+            .args(["--tmux-socket", "demo"])
+            .assert()
+    };
+    let missing = root.join("typo");
+    recover(&missing).failure();
+    assert!(!missing.try_exists().unwrap());
+
+    let target = root.join("target");
+    fs::create_dir_all(target.join("store")).unwrap();
+    let link = root.join("link");
+    symlink(&target, &link).unwrap();
+    let pointer = link.symlink_metadata().unwrap().ino();
+    let config = target.join("store/shantytown.toml");
+    fs::write(&config, "# keep\n").unwrap();
+    let inode = config.metadata().unwrap().ino();
+    recover(&link).failure();
+    recover(&link.join(".")).failure();
+    recover(&link.join("store")).failure();
+    assert_eq!(link.symlink_metadata().unwrap().ino(), pointer);
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert!(!target.join("shantytown.toml").exists());
+
+    let store = root.join("store");
+    fs::create_dir(&store).unwrap();
+    fs::write(store.join("shantytown.toml"), "# keep\n").unwrap();
+    fs::write(root.join("swap"), "").unwrap();
+    recover(&store).failure();
+    assert_eq!(fs::read_link(&store).unwrap(), target.join("store"));
+    assert_eq!(
+        fs::read_to_string(root.join("saved/shantytown.toml")).unwrap(),
+        "# keep\n"
+    );
+    assert_eq!(config.metadata().unwrap().ino(), inode);
+    assert_eq!(fs::read_to_string(&config).unwrap(), "# keep\n");
+    assert_eq!(fs::read_dir(target.join("store")).unwrap().count(), 1);
+    recover(&target.join("store")).success();
+    assert!(fs::read_to_string(config)
+        .unwrap()
+        .contains("socket = \"demo\""));
+}

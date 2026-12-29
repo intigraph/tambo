@@ -584,6 +584,7 @@ dependencies = [
  "indexmap",
  "libc",
  "predicates",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
