@@ -1,4 +1,4 @@
-use caboodle::crew_seeds::{apply, verify, Board, Location};
+use super::{apply, verify, Board, Location};
 use std::{fs, path::Path, process::Command};
 
 fn remote() -> Board {

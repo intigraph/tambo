@@ -300,3 +300,6 @@ pub fn verify(root: &Path, requested: Option<&Board>) -> Result<Board> {
     }
     Ok(board)
 }
+
+#[cfg(test)]
+mod tests;
