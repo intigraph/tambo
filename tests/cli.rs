@@ -5022,7 +5022,7 @@ exit 2
 "#,
         );
         command(root.path(), &bin)
-            .args(["plan", "--profile", "everything"])
+            .args(["plan", "--profile", "everything", "--crew", "standalone"])
             .assert()
             .success();
         let path = root.path().join("caboodle-plan.toml");
