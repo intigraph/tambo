@@ -5437,15 +5437,15 @@ fn crew_socket_guided_resume_and_plan_constraints() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     command(root, root)
-        .args(["init", "--guided"])
+        .args(["init", "--guided", "--output", "review.toml"])
         .write_stdin("crew\nshantytown\n/example/.shanty\n")
         .assert()
         .failure()
         .stdout(predicate::str::contains("tmux -L"));
-    command(root, root).args(["init", "--guided"])
+    command(root, root).args(["init", "--guided", "--output", "review.toml"])
         .write_stdin("blue\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
         .assert().success();
-    let path = root.join("caboodle-plan.toml");
+    let path = root.join("review.toml");
     let plan = fs::read_to_string(&path).unwrap();
     assert!(plan.contains("[crew.shantytown]"));
     assert!(plan.contains("root = \"/example/.shanty\""));
@@ -5470,7 +5470,7 @@ fn crew_socket_guided_resume_and_plan_constraints() {
         ],
     ] {
         command(root, root)
-            .args(["plan", "--profile", "crew"])
+            .args(["plan", "--profile", "crew", "--output", "review.toml"])
             .args(args)
             .assert()
             .failure();
