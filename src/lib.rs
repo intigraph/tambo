@@ -7,6 +7,7 @@ pub mod builtin_bump;
 pub mod builtin_pins;
 pub mod configuration;
 pub mod crew;
+pub mod crew_seeds;
 pub mod doctor;
 pub mod dp_alias;
 pub mod embedding;
