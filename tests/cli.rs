@@ -5360,7 +5360,6 @@ echo demo
 "#,
     );
     let store = root.join("store");
-
     fs::create_dir(&store).unwrap();
     fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
     let path = store.join("shantytown.toml");
@@ -5431,4 +5430,50 @@ echo demo
     fs::write(bin.join("st"), st).unwrap();
     recover("custom-2").success();
     assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn crew_socket_guided_resume_and_plan_constraints() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    command(root, root)
+        .args(["init", "--guided"])
+        .write_stdin("crew\nshantytown\n/example/.shanty\n")
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("tmux -L"));
+    command(root, root).args(["init", "--guided"])
+        .write_stdin("blue\nbuild a service graph\n1\nAda\nnavigator\nservices\nanswers dependencies\n1\nwhat depends on the service?\nentity list\nservice A depends on service B\nSELECT ?s WHERE { ?s ?p ?o }\nfixture-result\n")
+        .assert().success();
+    let path = root.join("caboodle-plan.toml");
+    let plan = fs::read_to_string(&path).unwrap();
+    assert!(plan.contains("[crew.shantytown]"));
+    assert!(plan.contains("root = \"/example/.shanty\""));
+    assert!(plan.contains("socket = \"blue\""));
+    for args in [
+        vec!["--crew", "shantytown", "--tmux-socket", "blue"],
+        vec![
+            "--crew",
+            "creel",
+            "--tmux-socket",
+            "blue",
+            "--shanty-root",
+            "/example",
+        ],
+        vec![
+            "--crew",
+            "shantytown",
+            "--tmux-socket",
+            "blue",
+            "--shanty-root",
+            "relative",
+        ],
+    ] {
+        command(root, root)
+            .args(["plan", "--profile", "crew"])
+            .args(args)
+            .assert()
+            .failure();
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), plan);
 }

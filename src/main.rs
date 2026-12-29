@@ -6,11 +6,11 @@ use anyhow::{Context, Result};
 #[cfg(unix)]
 use caboodle::harness_hooks;
 use caboodle::{
-    crew::CrewEvidence,
+    crew::{configure_socket, CrewEvidence},
     doctor,
     embedding::EmbeddingModel,
     emission, engine, interview,
-    model::{CrewMode, InstallIntent, Plan, Profile, QuipuFlavor, State},
+    model::{CrewMode, InstallIntent, Plan, Profile, QuipuFlavor, ShantytownSetup, State},
     observability, projection,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -1004,7 +1004,7 @@ fn main() -> Result<()> {
             shanty_root,
             tmux_socket,
         } => {
-            caboodle::crew::configure_socket(&caboodle::model::ShantytownSetup {
+            configure_socket(&ShantytownSetup {
                 root: shanty_root,
                 socket: tmux_socket,
             })?;
@@ -1038,7 +1038,7 @@ fn main() -> Result<()> {
                 plan.crew
                     .as_mut()
                     .context("socket setup requires a Shantytown crew")?
-                    .shantytown = Some(caboodle::model::ShantytownSetup { root, socket });
+                    .shantytown = Some(ShantytownSetup { root, socket });
             }
             plan.shares = shares;
             plan.quipu_db = quipu_db;

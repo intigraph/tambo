@@ -104,15 +104,21 @@ fn inspect(setup: &ShantytownSetup) -> Result<Change> {
     })
 }
 
-pub(super) fn preflight(setup: &ShantytownSetup) -> Result<()> {
-    inspect(setup)?;
+pub(super) fn preflight(setup: &ShantytownSetup, installed: bool) -> Result<()> {
+    let change = inspect(setup)?;
+    if installed {
+        check_config(&change.body)?;
+    }
     Ok(())
 }
 
 // In the reviewed release roles --check loads the entire config, warning on
 // fallback. Use an empty files registry so it cannot inspect any live cards.
 fn check_config(body: &str) -> Result<()> {
-    let scratch = tempfile::tempdir()?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let scratch = builder.tempdir()?;
     fs::create_dir(scratch.path().join("crew"))?;
     fs::write(scratch.path().join(CONFIG), body)?;
     let result = Command::new("st")

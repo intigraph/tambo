@@ -19,12 +19,13 @@ pub use socket::configure_socket;
 
 pub(crate) fn preflight(plan: &crate::model::Plan) -> Result<()> {
     if let Some(setup) = plan.crew.as_ref().and_then(|c| c.shantytown.as_ref()) {
-        socket::preflight(setup)?;
-        if let observed @ (Observed::Unreadable(_) | Observed::Version(_)) = shantytown_installed()
-        {
-            if matches!(shantytown_convergence(&observed), Convergence::Decline) {
-                bail!("socket setup unsupported: {}", decline_reason(&observed));
+        let observed = shantytown_installed();
+        match shantytown_convergence(&observed) {
+            Convergence::Decline => {
+                bail!("socket setup unsupported: {}", decline_reason(&observed))
             }
+            Convergence::Install => socket::preflight(setup, false)?,
+            Convergence::Current => socket::preflight(setup, true)?,
         }
     }
     Ok(())
@@ -116,7 +117,15 @@ pub fn check_updates(selection: &CrewSelection) -> bool {
     let mut current = true;
     if selects_shantytown(selection.mode) {
         match (shantytown_version(), shantytown_installed()) {
-            (Ok(version), _) => println!("shantytown: current ({version})"),
+            (Ok(version), _) => {
+                println!("shantytown: software current ({version})");
+                if let Some(setup) = &selection.shantytown {
+                    if let Err(error) = socket::verify(setup) {
+                        println!("shantytown: socket configuration needs attention ({error:#})");
+                        current = false;
+                    }
+                }
+            }
             (Err(error), Observed::Absent) => {
                 current = false;
                 println!(
