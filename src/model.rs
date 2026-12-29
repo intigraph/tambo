@@ -153,16 +153,20 @@ pub struct ShantytownSetup {
 }
 
 impl ShantytownSetup {
-    pub fn validate(&self) -> Result<()> {
-        if !self.root.is_absolute()
-            || self
-                .root
+    pub fn validate_root(root: &Path) -> Result<()> {
+        if !root.is_absolute()
+            || root
                 .components()
                 .any(|c| c == std::path::Component::ParentDir)
-            || self.root.parent().is_none()
+            || root.parent().is_none()
         {
             bail!("select an absolute Shantytown store directory without ..");
         }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        Self::validate_root(&self.root)?;
         if self.socket.is_empty()
             || self.socket.starts_with(['.', '-'])
             || !self

@@ -114,11 +114,7 @@ pub fn guided<R: BufRead, W: Write>(
         if draft.shanty_root.is_none() {
             let root = ask(input, output, "Absolute Shantytown store (including .shanty) for a named socket [blank keeps existing or bare tmux, software only]: ", session_path)?;
             if !root.is_empty() {
-                crate::model::ShantytownSetup {
-                    root: root.clone().into(),
-                    socket: "example".into(),
-                }
-                .validate()?;
+                crate::model::ShantytownSetup::validate_root(Path::new(&root))?;
             }
             draft.shanty_root = Some(root);
             draft.write(session_path)?;

@@ -5336,11 +5336,13 @@ fn crew_socket_plan_apply_and_recovery() {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     install_fakes(root, &bin);
+    fs::rename(bin.join("st"), bin.join("st-hooks")).unwrap();
     fake_tool(
         &bin,
         "st",
         r#"
 if [ "$1" = --version ]; then echo "st 0.4.0"; exit; fi
+if [ "$1" = ops ]; then exec st-hooks "$@"; fi
 test "$1" = --root
 test "$3 $4 $5 $6" = "--registry files roles --check"
 test -d "$2/crew"

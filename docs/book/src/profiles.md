@@ -159,6 +159,10 @@ The plan records `root` and `socket` under `[crew.shantytown]`. This also works
 with `--crew both`. The store's parent must exist. Tambo can create the store
 and writes only the socket setting in its `shantytown.toml`. It checks the
 configuration with the reviewed Shantytown 0.4.0 in an empty test registry.
+The upstream 0.4.0 tag supports this socket and attach workflow but lacks
+the separate `st ops hooks` interface. A full stack install that needs hook
+registration or verification will report that failure even after the socket
+is configured. The recovery command below needs no hook registration.
 Other versions may differ. If Tambo refuses an installed version, leave it
 in place and consult its help before changing anything.
 
