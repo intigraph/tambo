@@ -434,6 +434,9 @@ pub struct StackConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuipuStackConfig {
+    /// Older reviewed plans did not authorize a model download.
+    #[serde(default)]
+    pub install_default_model: bool,
     pub owl: QuipuOwlConfig,
 }
 
@@ -447,6 +450,7 @@ impl StackConfig {
     pub fn recommended() -> Self {
         Self {
             quipu: QuipuStackConfig {
+                install_default_model: true,
                 owl: QuipuOwlConfig {
                     reactive_materialize: true,
                 },

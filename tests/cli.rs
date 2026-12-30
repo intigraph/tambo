@@ -193,6 +193,23 @@ fn install_fakes(root: &Path, bin: &Path) {
         "quipu",
         r#"
 if [ "${1:-}" = "--version" ]; then echo 'quipu @QUIPU@'; exit 0; fi
+if [ "$1" = model ] || [ "$1" = doctor ]; then
+  [ "$3" = --db ] && [ ! -e "$4" ] && [ "$4" != ".caboodle/quipu.db" ] || exit 9
+  echo "$1 $2" >> "$HOME/search.log"
+  if [ "$1 $2" = "model install" ]; then
+    [ -f "$HOME/model-cache" ] || echo fetched >> "$HOME/model-cache"
+    exit 0
+  fi
+  [ "$2" = search ] || exit 8
+  config="$HOME/.config/bobbin/config.toml"
+  if [ -f .bobbin/config.toml ]; then config=.bobbin/config.toml; fi
+  if [ ! -f "$HOME/model-cache" ]; then
+    grep -q 'model_path = "custom.onnx"' "$config" || exit 7
+    grep -q 'tokenizer_path = "custom.json"' "$config" || exit 7
+  fi
+  printf '{"semantic_provider_ready":%s,"keyword_ready":%s,"configured_mode":"auto"}\n' "${FAKE_PROVIDER:-true}" "${FAKE_KEYWORD:-true}"
+  exit 0
+fi
 if [ "${1:-}" = "import" ]; then
   printf '%s\n' "$*" >> "$FAKE_QUIPU_IMPORT_LOG"
   if [ "${FAKE_QUIPU_IMPORT_MODE:-}" = quarantined ]; then
@@ -5758,4 +5775,99 @@ esac
             }
         }
     }
+}
+
+#[test]
+fn quipu_search_first_launch_and_reinstall_use_the_native_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    for n in 1..=2 {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .args(["quickstart", "--no-agent-hooks"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("ready for hybrid search"));
+        assert_eq!(
+            fs::read_to_string(home.join("search.log")).unwrap(),
+            "model install\ndoctor search\n".repeat(n)
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("model-cache")).unwrap(),
+            "fetched\n"
+        );
+        assert!(!home.join(".caboodle/quipu.db").exists());
+    }
+    for (key, message) in [
+        ("FAKE_PROVIDER", "semantic provider unavailable"),
+        ("FAKE_KEYWORD", "keyword index unavailable"),
+    ] {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .env(key, "false")
+            .arg("apply")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(message));
+    }
+}
+
+#[test]
+fn quipu_search_respects_project_precedence_and_custom_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let run = || {
+        let mut c = command(home, &bin);
+        c.env_remove("QUIPU_SERVER").arg("apply");
+        c
+    };
+    let config = home.join(".bobbin/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    for body in [
+        "[quipu.embedding]\nauto_embed = false",
+        "[quipu.search]\nmode = 'keyword'",
+    ] {
+        fs::write(&config, body).unwrap();
+        run().assert().success();
+        assert_eq!(fs::read_to_string(&config).unwrap(), body);
+        assert!(!home.join("search.log").exists());
+    }
+    fs::write(&config, "[quipu.embedding]\nmodel_path = 'one'").unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("set both"));
+    let body = r#"[quipu.embedding]
+model_path = "custom.onnx"
+tokenizer_path = "custom.json"
+[quipu.search]
+hybrid = false
+"#;
+    fs::write(&config, body).unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("custom.onnx"));
+    for file in ["custom.onnx", "custom.json"] {
+        fs::write(home.join(file), "fixture").unwrap();
+    }
+    run()
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("preserving search overrides"));
+    assert_eq!(
+        fs::read_to_string(home.join("search.log")).unwrap(),
+        "doctor search\n"
+    );
+    assert_eq!(fs::read_to_string(config).unwrap(), body);
 }
