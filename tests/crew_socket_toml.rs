@@ -97,6 +97,41 @@ fn selects_socket_once_with_dotted_keys() {
     check_selection("tmux.history = 500\ntmux.mouse = true");
 }
 
+const NESTED_SOCKET: &str = "# tmux.socket = 'disabled'\n[profiles.dev]\ntmux.socket = 'green'\n";
+
+#[test]
+fn selects_root_socket_once_despite_nested_and_commented_keys() {
+    let (temp, mut cmd) = fixture(NESTED_SOCKET);
+    let path = temp.path().join("store/shantytown.toml");
+    cmd.assert()
+        .success()
+        .stdout(contains("tmux sessions visible"));
+
+    let saved = fs::read_to_string(&path).unwrap();
+    let parsed: toml::Table = toml::from_str(&saved).unwrap();
+    assert_eq!(parsed["tmux"]["socket"].as_str(), Some("blue"));
+    assert_eq!(
+        parsed["profiles"]["dev"]["tmux"]["socket"].as_str(),
+        Some("green")
+    );
+    assert_eq!(saved.matches(NESTED_SOCKET).count(), 1);
+    assert_unchanged(&path, &saved, || {
+        cmd.assert().success();
+    });
+}
+
+#[test]
+fn refuses_root_conflict_alongside_nested_and_commented_keys_without_writing() {
+    let original = format!("tmux.socket = 'red'\n{NESTED_SOCKET}");
+    let (temp, mut cmd) = fixture(&original);
+    let path = temp.path().join("store/shantytown.toml");
+    assert_unchanged(&path, &original, || {
+        cmd.assert()
+            .failure()
+            .stderr(contains("conflicting [tmux] socket"));
+    });
+}
+
 #[test]
 fn refuses_conflicting_sockets_and_non_tables_without_writing() {
     for (input, error) in [
