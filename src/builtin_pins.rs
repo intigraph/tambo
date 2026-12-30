@@ -192,6 +192,35 @@ mod tests {
     fn the_shipped_pins_parse_and_validate() {
         let pins = parse(SOURCE).unwrap();
         assert_eq!(pins.len(), ToolName::BUILTINS.len());
+        for (name, parsed) in &pins {
+            assert_eq!(pin(name), parsed);
+        }
+    }
+
+    fn assert_invalid_asset(pins: &toml::Table, expected: &str) {
+        let text = toml::to_string(pins).unwrap();
+        toml::from_str::<BTreeMap<String, BuiltinPin>>(&text).expect("valid pin syntax and types");
+        assert_eq!(parse(&text).unwrap_err().to_string(), expected);
+    }
+
+    #[test]
+    fn a_release_asset_requires_both_sums_and_digests() {
+        for field in ["sums_asset", "sha256"] {
+            let mut pins: toml::Table = toml::from_str(SOURCE).unwrap();
+            let release = pins.get_mut("camayoc").unwrap().as_table_mut().unwrap();
+            assert!(release.remove(field).is_some());
+            assert_invalid_asset(&pins, "camayoc: asset, sums_asset and [sha256] go together");
+        }
+    }
+
+    #[test]
+    fn a_universal_digest_cannot_mix_with_a_concrete_target() {
+        let mut pins: toml::Table = toml::from_str(SOURCE).unwrap();
+        let digests = pins.get_mut("camayoc").unwrap()["sha256"]
+            .as_table_mut()
+            .unwrap();
+        digests.insert("aarch64-apple-darwin".into(), digests["any"].clone());
+        assert_invalid_asset(&pins, "camayoc: `any` must be the only [sha256] key");
     }
 
     #[test]
