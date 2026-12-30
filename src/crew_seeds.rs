@@ -177,7 +177,21 @@ fn select(env: &Table, requested: Option<&Board>) -> Result<Option<Board>> {
     }))
 }
 
-fn initialize(root: &Path, sd: &Path) -> Result<Board> {
+// Resolve before changing cwd and clearing the environment. Otherwise exec
+// can silently substitute a system sd for the one the installer verified.
+fn executable(sd: &Path) -> Result<PathBuf> {
+    if sd.is_absolute() {
+        return Ok(sd.to_owned());
+    }
+    let path = std::env::var_os("PATH");
+    let found = crate::adapter::which_all(sd.to_str().context("invalid sd name")?, path.as_deref())
+        .into_iter()
+        .next()
+        .context("sd not found on PATH")?;
+    Ok(std::env::current_dir()?.join(found))
+}
+
+fn initialize(root: &Path, sd: &Path) -> Result<(Board, tempfile::TempDir)> {
     for name in [".seeds", ".quipu"] {
         let path = root.join(name);
         ensure!(
@@ -185,9 +199,10 @@ fn initialize(root: &Path, sd: &Path) -> Result<Board> {
             "existing {name} needs explicit board selection"
         );
     }
+    let sd = executable(sd)?;
     let stage = tempfile::tempdir_in(root)?;
     let run = |args: &[&str]| -> Result<Vec<u8>> {
-        let output = Command::new(sd)
+        let output = Command::new(&sd)
             .args(args)
             .current_dir(stage.path())
             .env_clear()
@@ -234,9 +249,50 @@ fn initialize(root: &Path, sd: &Path) -> Result<Board> {
         location: Location::Store(stage.path().join(store)),
     };
     board.validate()?;
-    fs::rename(project, root.join(".seeds"))?;
+
     board.location = Location::Store(root.join(store));
-    Ok(board)
+    Ok((board, stage))
+}
+
+/// Prepare settings without replacing the caller's configuration file.
+pub(crate) fn prepare(
+    root: &Path,
+    doc: &mut DocumentMut,
+    requested: Option<&Board>,
+    sd: &Path,
+) -> Result<(Board, bool, Option<tempfile::TempDir>)> {
+    if !doc.contains_key("env") {
+        doc["env"] = toml_edit::Item::Table(Table::new());
+    }
+    let env = doc["env"]
+        .as_table_mut()
+        .context("expected [env] in shantytown.toml")?;
+    let selected = select(env, requested)?;
+    {
+        let items = root.join("items");
+        ensure!(
+            !items.is_symlink() && (!items.try_exists()? || fs::read_dir(items)?.next().is_none()),
+            "existing file tasks require explicit migration"
+        );
+    }
+    let (board, stage) = match selected {
+        Some(board) => (board, None),
+        None => {
+            let (board, stage) = initialize(root, sd)?;
+            (board, Some(stage))
+        }
+    };
+    if stage.is_none() {
+        board.validate()?;
+    }
+    let mut changed = false;
+    for (key, setting) in board.settings() {
+        if !env.contains_key(key) {
+            env.insert(key, value(setting));
+            changed = true;
+        }
+    }
+    Ok((board, changed, stage))
 }
 
 /// Select an explicit or persisted board, initializing only a fresh local deployment.
@@ -245,26 +301,9 @@ pub fn apply(root: &Path, requested: Option<&Board>, sd: &Path) -> Result<Board>
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
     let (source, mut doc) = read_config(&root)?;
-    let env = doc["env"].as_table_mut().unwrap();
-    let selected = select(env, requested)?;
-    if env.get("SHANTY_BACKEND").is_none() {
-        let items = root.join("items");
-        ensure!(
-            !items.is_symlink() && (!items.try_exists()? || fs::read_dir(items)?.next().is_none()),
-            "existing file tasks require explicit migration"
-        );
-    }
-    let board = match selected {
-        Some(board) => board,
-        None => initialize(&root, sd)?,
-    };
-    board.validate()?;
-    let mut changed = false;
-    for (key, setting) in board.settings() {
-        if !env.contains_key(key) {
-            env.insert(key, value(setting));
-            changed = true;
-        }
+    let (board, changed, stage) = prepare(&root, &mut doc, requested, sd)?;
+    if let Some(stage) = stage {
+        fs::rename(stage.path().join(".seeds"), root.join(".seeds"))?;
     }
     if changed {
         let path = root.join("shantytown.toml");
@@ -289,7 +328,14 @@ pub fn apply(root: &Path, requested: Option<&Board>, sd: &Path) -> Result<Board>
 /// Check persisted coordinates without initializing a project or contacting a server.
 pub fn verify(root: &Path, requested: Option<&Board>) -> Result<Board> {
     let (_, doc) = read_config(root)?;
-    let env = doc["env"].as_table().unwrap();
+    verify_document(&doc, requested)
+}
+
+pub(crate) fn verify_document(doc: &DocumentMut, requested: Option<&Board>) -> Result<Board> {
+    let env = doc
+        .get("env")
+        .and_then(|item| item.as_table())
+        .context("missing [env]")?;
     let board = select(env, requested)?.context("no Seeds board configured")?;
     board.validate()?;
     for (key, setting) in board.settings() {
