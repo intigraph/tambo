@@ -140,6 +140,14 @@ existing database. It then runs `quipu doctor search` against a fresh store
 to check the semantic provider and keyword index before imports.
 A new store can have a working provider and zero vectors.
 
+If the managed Quipu release reports a missing ONNX Runtime library during
+default model setup, Tambo downloads the CPU runtime from Microsoft's
+1.23.2 release, verifies the archive checksum and installs the library
+beside Quipu in the Cargo bin directory. Other programs in that directory
+using the same loader may also find it. Tambo retries the check once.
+It preserves existing files and leaves runtime setup to you if you set
+`ORT_DYLIB_PATH` or supply custom model paths.
+
 Quipu's full build discovers that cache automatically. It embeds new writes
 by default. With `[quipu.search]` defaults of `mode = "auto"`, `hybrid = true`
 and a complete keyword index, text queries combine semantic and keyword

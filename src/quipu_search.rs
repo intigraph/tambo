@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::{
     adapter, configuration,
-    model::{Plan, ToolName},
+    model::{Plan, QuipuFlavor, ToolName},
 };
 
 #[derive(Default, Deserialize)]
@@ -106,23 +106,33 @@ pub(crate) fn prepare(plan: &Plan, skip_install: bool) -> Result<()> {
     // Native install verifies the versioned cache on repeat runs. It can
     // also backfill an existing DB, so always pass a private, absent path.
     let scratch = tempfile::tempdir()?;
-    let db = scratch.path().join("search.db");
-    let run = |cmd: &str, sub: &str| {
-        adapter::checked(
+    fn args<'a>(cmd: &'a str, sub: &'a str, db: &'a Path) -> [&'a OsStr; 4] {
+        [
+            OsStr::new(cmd),
+            OsStr::new(sub),
+            OsStr::new("--db"),
+            db.as_os_str(),
+        ]
+    }
+    if !custom {
+        adapter::checked(&client, args("model", "install", &scratch.path().join("model.db")), None).context("quipu model install failed; check the full Quipu build, network and writable model cache")?;
+    }
+    let doctor = |file: &str| {
+        adapter::output(
             &client,
-            [
-                OsStr::new(cmd),
-                OsStr::new(sub),
-                OsStr::new("--db"),
-                db.as_os_str(),
-            ],
+            args("doctor", "search", &scratch.path().join(file)),
             None,
         )
     };
-    if !custom {
-        run("model", "install").context("quipu model install failed; check the full Quipu build, network and writable model cache")?;
+    let mut output = doctor("search.db")?;
+    if !output.status.success()
+        && !custom
+        && plan.quipu_flavor == QuipuFlavor::Release
+        && adapter::onnx::repair_missing_runtime(&client, &output.stderr)?
+    {
+        output = doctor("retry.db")?;
     }
-    let output = run("doctor", "search")
+    let output = adapter::check_output(client.as_os_str(), output)
         .context("quipu doctor search failed; check the ONNX runtime, model and tokenizer")?;
     let status: Readiness = serde_json::from_slice(&output.stdout).context(
         "expected search readiness JSON from quipu doctor search; use a current full build",

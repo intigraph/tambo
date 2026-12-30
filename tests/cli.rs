@@ -201,6 +201,10 @@ if [ "${1:-}" = model ] || [ "${1:-}" = doctor ]; then
     exit 0
   fi
   [ "$2" = search ] || exit 8
+  if [ -n "${FAKE_RUNTIME_ERROR:-}" ]; then
+    echo "$FAKE_RUNTIME_ERROR" >&2
+    exit 101
+  fi
   config="$HOME/.config/bobbin/config.toml"
   if [ -f .bobbin/config.toml ]; then config=.bobbin/config.toml; fi
   if [ ! -f "$HOME/model-cache" ]; then
@@ -5916,6 +5920,57 @@ fn quipu_search_first_launch_and_reinstall_use_the_native_cache() {
             .failure()
             .stderr(predicate::str::contains(message));
     }
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn quipu_search_runtime_repair_respects_overrides_and_checks_download() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("cargo-home/bin");
+    fs::create_dir_all(&bin).unwrap();
+    install_fakes(home, &bin);
+    fake_tool(
+        &bin,
+        "curl",
+        r#"
+echo "$*" >> "$HOME/runtime.log"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output" ]; then echo invalid > "$2"; exit 0; fi
+  shift
+done
+exit 1
+"#,
+    );
+    let library = if cfg!(target_os = "macos") {
+        "libonnxruntime.dylib"
+    } else {
+        "libonnxruntime.so"
+    };
+    let run = || {
+        let mut cmd = command(home, &bin);
+        cmd.env_remove("QUIPU_SERVER")
+            .env_remove("ORT_DYLIB_PATH")
+            .env(
+                "FAKE_RUNTIME_ERROR",
+                format!("Failed to load ONNX Runtime dylib: failed to load from `{library}`"),
+            )
+            .args(["quickstart", "--no-agent-hooks"]);
+        cmd
+    };
+    run()
+        .env("ORT_DYLIB_PATH", "/explicit")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("doctor search failed"));
+    assert!(!home.join("runtime.log").exists());
+    run().assert().failure().stderr(predicate::str::contains(
+        "ONNX Runtime archive checksum mismatch",
+    ));
+    assert!(fs::read_to_string(home.join("runtime.log"))
+        .unwrap()
+        .contains("microsoft/onnxruntime/releases/download/v1.23.2/"));
+    assert!(!bin.join(library).exists());
 }
 
 #[test]
