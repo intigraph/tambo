@@ -49,21 +49,70 @@ fn smoke(st: &str) -> Assert {
     result
 }
 
-/// Replace one line of the fixture so that a changed fixture cannot make a
-/// fault silently disappear.
-fn faulty(from: &str, to: &str) -> String {
-    assert_eq!(ST.matches(from).count(), 1);
-    ST.replace(from, to)
-}
-
 #[test]
 fn reconnects_with_spaced_store_path() {
     smoke(ST).success().stdout(contains(
-        "<-L><example-pool><attach-session><-t><demo-pane>",
+        "Attached once: <-L><example-pool><attach-session><-t><demo-pane>",
     ));
 }
 
+const ATTACH: &str = r#"exec tmux -L "$socket" attach-session -t demo-pane"#;
+
+/// Run the smoke test against an st with one line replaced.
+fn assert_fault(from: &str, to: &str, message: &str) {
+    assert_eq!(ST.matches(from).count(), 1, "stale fault: {from}");
+    smoke(&ST.replace(from, to))
+        .failure()
+        .stderr(contains(message));
+}
+
 #[test]
-fn rejects_joined_target_argument() {
-    smoke(&faulty("-t demo-pane", "'-t demo-pane'")).failure();
+fn rejects_wrong_attach_arguments() {
+    for attach in [
+        r#"exec tmux -L "$socket" attach-session '-t demo-pane'"#,
+        r#"exec tmux -L "$socket" attach-session -t demo"#,
+        r#"exec tmux -L "$socket" attach-session -t demo-pane -r"#,
+        // An st that hides the refusal must not hide the extra argument.
+        r#"tmux -L "$socket" attach-session -t demo-pane '' || :"#,
+        // No attachment at all.
+        ":",
+    ] {
+        assert_fault(ATTACH, attach, "did not attach exactly once");
+    }
+}
+
+#[test]
+fn rejects_repeated_attach() {
+    let twice = format!("{}\n{ATTACH}", ATTACH.trim_start_matches("exec "));
+    assert_fault(ATTACH, &twice, "did not attach exactly once");
+}
+
+#[test]
+fn rejects_other_tmux_servers() {
+    for (from, to) in [
+        (
+            ATTACH,
+            "exec tmux -L other-pool attach-session -t demo-pane",
+        ),
+        (ATTACH, "exec tmux attach-session -t demo-pane"),
+        (r#"tmux -L "$socket" list-panes"#, "tmux list-panes || :"),
+    ] {
+        assert_fault(from, to, "used another tmux server");
+    }
+}
+
+#[test]
+fn rejects_attach_before_configuration() {
+    for attach in [
+        "tmux -L example-pool attach-session -t demo-pane; exit 1",
+        "tmux attach-session -t demo-pane; exit 1",
+    ] {
+        assert_fault("tmux list-panes; exit 1", attach, "before the socket");
+    }
+}
+
+#[test]
+fn rejects_failed_exit_after_attach() {
+    let attach = format!("{}\nexit 3", ATTACH.trim_start_matches("exec "));
+    assert_fault(ATTACH, &attach, "exited with status 3");
 }
