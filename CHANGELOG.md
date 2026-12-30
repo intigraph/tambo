@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/intigraph/tambo/compare/v0.20.0...v0.20.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **crew:** persist Seeds settings with managed socket installs ([#477](https://github.com/intigraph/tambo/issues/477)) ([0ff39f2](https://github.com/intigraph/tambo/commit/0ff39f29d378ac152aceabd6629851c69a8aab09))
+
 ## [0.20.0](https://github.com/intigraph/tambo/compare/v0.19.26...v0.20.0) (2026-12-29)
 
 
