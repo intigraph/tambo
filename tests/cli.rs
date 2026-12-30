@@ -5333,7 +5333,7 @@ exit 2
         .success();
 }
 
-fn plan_combined_setup(root: &Path) {
+fn plan_combined_setup(root: &Path, original: Option<&str>) {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     install_fakes(root, &bin);
@@ -5369,6 +5369,11 @@ echo demo
     let store = root.join("store");
     fs::create_dir(&store).unwrap();
     fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(text) = original {
+        let path = store.join("shantytown.toml");
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    }
     command(root, &bin)
         .args([
             "plan",
@@ -5388,7 +5393,7 @@ echo demo
 fn crew_combined_setup_protects_competing_project() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    plan_combined_setup(root);
+    plan_combined_setup(root, None);
     let store = root.join("store");
     fs::write(
         root.join("on-stage"),
@@ -5413,17 +5418,59 @@ printf 'competitor' > "$HOME/store/.seeds/project-id""#,
 }
 
 #[test]
+fn crew_combined_setup_rolls_back_staged_project_on_config_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    plan_combined_setup(root, Some("# keep\n"));
+    let store = root.join("store");
+    let config = store.join("shantytown.toml");
+    let board = store.join(".seeds");
+    let hook = root.join("on-stage");
+    fs::write(store.join("unrelated"), b"keep").unwrap();
+    fs::write(
+        &hook,
+        r#"printf "[startup]\nmode = 'lite'\n" >> "$HOME/store/shantytown.toml""#,
+    )
+    .unwrap();
+
+    let apply = || {
+        command(root, &root.join("bin"))
+            .args(["apply", "--skip-install"])
+            .assert()
+    };
+    apply().failure().stderr(predicate::str::contains(
+        "Shantytown configuration changed during setup",
+    ));
+    let edited = "# keep\n[startup]\nmode = 'lite'\n";
+    assert_eq!(fs::read(&config).unwrap(), edited.as_bytes());
+    assert_eq!(fs::read(store.join("unrelated")).unwrap(), b"keep");
+    assert!(!board.exists());
+    assert_eq!(fs::read_dir(&store).unwrap().count(), 2);
+
+    fs::remove_file(hook).unwrap();
+    apply().success();
+    let saved = fs::read_to_string(config).unwrap();
+    assert!(saved.starts_with(edited));
+    let doc: toml::Value = toml::from_str(&saved).unwrap();
+    assert_eq!(doc["tmux"]["socket"].as_str(), Some("custom-2"));
+    assert_eq!(doc["env"]["SEEDS_GRAPH"].as_str(), Some("urn:test:crew"));
+    let database = board.join("seeds.db");
+    assert_eq!(doc["env"]["SHANTY_SD_STORE"].as_str(), database.to_str());
+    assert_eq!(fs::read(database).unwrap(), b"store\n");
+    assert_eq!(fs::read(store.join("unrelated")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(store).unwrap().count(), 3);
+}
+
+#[test]
 fn crew_socket_plan_apply_and_recovery() {
     use std::os::unix::fs::MetadataExt;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    plan_combined_setup(root);
+    let original = "# keep\n[startup]\nmode = 'lite'\n";
+    plan_combined_setup(root, Some(original));
     let bin = root.join("bin");
     let store = root.join("store");
     let path = store.join("shantytown.toml");
-    let original = "# keep\n[startup]\nmode = 'lite'\n";
-    fs::write(&path, original).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     command(root, &bin)
         .env("TMUX", "/other,1,2")
         .env("SHANTY_TMUX_SOCKET", "other")
