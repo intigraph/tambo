@@ -105,7 +105,7 @@ fn conflicting_or_incomplete_config_remains_untouched() {
 }
 
 #[cfg(unix)]
-fn recording_sd(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+pub(super) fn recording_sd(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
 
     let sd = dir.join("sd");
