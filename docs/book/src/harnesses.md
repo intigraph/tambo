@@ -37,7 +37,7 @@ operator's approved versions.
 | [Claude Code](https://code.claude.com/docs/en/quickstart) | `brew install --cask claude-code` (macOS) |
 | [Codex CLI](https://github.com/openai/codex#quickstart) | `npm install -g @openai/codex` |
 | [Antigravity CLI](https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli) | `curl -fsSL https://antigravity.google/cli/install.sh -o install-agy.sh`, then review and run `bash install-agy.sh` |
-| [OpenCode](https://opencode.ai/) | Use the vendor installer for the supported major version. The adapter observations here cover 1.x. |
+| [OpenCode 1.x](https://opencode.ai/v1/docs/) | `npm install -g opencode-ai@1.18.35` for the version checked below. Recheck the adapter before changing major versions. |
 
 [Install Tambo](getting-started.md), then run **one** of these in an empty
 directory you intend to keep. Both install and check Quipu, Camayoc and
@@ -110,10 +110,18 @@ paths for `bobbin serve /absolute/repository` and `yupana serve`. Tambo
 provides no MCP server. For managed jobs check the approved manifest before
 assuming a server is available. Leave a denied or excluded tool disabled.
 
-On an approved indexed fixture, compare a known [Bobbin](https://github.com/intigraph/bobbin#readme)
+On an approved indexed fixture, choose a distinctive phrase and an existing
+symbol. Run these from the repository root, replacing the example values.
+
+```sh
+bobbin search "distinctive phrase"
+yupana refs KnownSymbol
+```
+
+Compare the [Bobbin](https://github.com/intigraph/bobbin/blob/main/README.md)
 search hit with the client's result. Expect the same source path. Check a
 known symbol through [Yupana MCP](https://github.com/intigraph/yupana/blob/main/docs/book/src/reference/mcp-tools.md)
-against its definition in the fixture. A tool listing alone proves neither
+against the definition path from `yupana refs`. A tool listing alone proves neither
 read. For `ENOENT` check executable paths, for empty results check the index
 and workspace. Automatic Bobbin prompt injection needs its own hook.
 [Yupana policy coverage](https://github.com/intigraph/yupana/blob/main/docs/book/src/reference/stop-check.md)
@@ -122,7 +130,7 @@ Codex patches separately before relying on enforcement.
 
 ### Check tracing and retained sessions
 
-[Desire Path](https://github.com/intigraph/desire-path#readme) has Claude
+[Desire Path](https://github.com/intigraph/desire-path/blob/main/README.md) has Claude
 Code and Codex source plugins. Verify the matching event hookup separately.
 For [agy completion receipts](https://github.com/intigraph/desire-path/blob/main/docs/tasks/agy-ingest.md)
 the provider is opt-in. If `dp ingest --help` lacks `--agy-receipt`, leave
