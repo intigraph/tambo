@@ -25,7 +25,12 @@ case "$1" in
         esac
         printf '{"prefix":"%s","graph":"%s"}' "$prefix" "$graph" ;;
     export)
-        mkdir "$3" ;;
+        mkdir "$3"
+        if [ "$mode" = fail-export ]; then
+            printf '{"id":' > "$3/issues.jsonl"
+            echo 'interrupted export' >&2
+            exit 1
+        fi ;;
     import)
         test -d "$2"
         echo partial > "$4"
