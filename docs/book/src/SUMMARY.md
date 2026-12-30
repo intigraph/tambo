@@ -8,6 +8,7 @@
   - [Installation and agent reference](installation-reference.md)
   - [Compatibility](compatibility.md)
 - [Using it with agents](agents.md)
+  - [Choose and verify an agent harness](harnesses.md)
   - [Agent primer](agent-primer.md)
   - [Agent memory setup](agent-memory.md)
   - [Skill pendants and profile staging](skills.md)

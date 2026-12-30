@@ -9,15 +9,13 @@ Those recommendations are not additional profile names.
 - `crew` — a **choice**: shantytown, creel, both, or **standalone** (no crew
   layer — the tools serve a single agent or a human directly). A tmux-resident
   crew on a host, parallel agent bursts in the browser, the pair, or neither.
-
-Both harnesses are first-class: **Claude Code and codex** can each drive the
-install, and when a crew is chosen the wizard asks which harness each role runs
-on, emitting the right per-harness configuration. The `crew` profile also
-installs Chaski for reactions and notifications, seeds (`sd`) for work tracking,
-and shuttle for signed workflows.
 - `everything` — code-intel + Desire Path + Chaski + seeds + shuttle; isolated
   failure-ingest/read proof, a seeds marker round trip, and a shuttle run round
   trip
+
+The `crew` profile also includes Chaski, seeds and shuttle. Choose the agent
+program separately. [Compare harnesses and verify their integrations](harnesses.md)
+before assigning a role in Shantytown.
 
 When a plan selects both seeds and Desire Path, `apply` also sets the Desire
 Path command alias `bd -> sd`, so an agent that types `bd` from habit reaches
