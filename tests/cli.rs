@@ -5462,6 +5462,61 @@ echo demo
 }
 
 #[test]
+fn crew_socket_requires_success_and_empty_roles_stderr() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let bin = root.join("bin");
+    let store = root.join("store");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    // Keep the version probe at the reviewed release so the v0.5.0 warning
+    // exercises the config check independently of the version gate.
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" = --version ]; then echo "st 0.4.0"; exit 0; fi
+test "$#" = 6
+test "$1" = --root
+test "$3 $4 $5 $6" = "--registry files roles --check"
+test -d "$2/crew"
+test -f "$2/shantytown.toml"
+echo "$CASE" > "$HOME/checked"
+echo "  0 agents, every one reports somewhere."
+case "$CASE" in
+    warning) echo 'st roles is now st fleet roles; the old spelling goes away in two releases.' >&2 ;;
+    failure) exit 2 ;;
+esac
+exit 0
+"#,
+    );
+    fake_tool(&bin, "tmux", "echo demo");
+    let config = store.join("shantytown.toml");
+    for case in ["warning", "failure", "silent"] {
+        let result = command(root, &bin)
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", &bin)
+            .env("CASE", case)
+            .args(["crew-socket", "--shanty-root"])
+            .arg(&store)
+            .args(["--tmux-socket", "demo"])
+            .assert();
+        assert_eq!(fs::read_to_string(root.join("checked")).unwrap().trim(), case);
+        if case == "silent" {
+            result.success();
+            assert!(config.is_file());
+        } else {
+            result.failure().stderr(predicate::str::contains(
+                "st rejected or warned about the proposed Shantytown configuration",
+            ));
+            assert!(!config.exists());
+        }
+    }
+}
+
+#[test]
 fn crew_socket_guided_resume_and_plan_constraints() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
