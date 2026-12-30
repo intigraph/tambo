@@ -28,9 +28,6 @@ Installing them does not automatically connect every workflow or enable every
 policy. [Choose tools for your use case](https://intigraph.github.io/tambo/personas.html),
 then [choose an installation profile](https://intigraph.github.io/tambo/profiles.html).
 
-[Compare Claude Code, Codex CLI, Antigravity CLI and OpenCode](docs/book/src/harnesses.md)
-before choosing hooks, managed jobs or remote access.
-
 ## Install
 
 ```bash
