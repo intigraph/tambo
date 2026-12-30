@@ -13,10 +13,17 @@ echo "$1" >> "$0.calls"
 graph=urn:example:board
 case "$1" in
     init)
+        prefix=crew
         mkdir .seeds
         echo board > .seeds/project-id
         echo '[project]' > .seeds/config.toml
-        printf '{"prefix":"crew","graph":"%s"}' "$graph" ;;
+        case "$mode" in
+            missing-project-id) rm .seeds/project-id ;;
+            missing-config) rm .seeds/config.toml ;;
+            wrong-prefix) prefix=other ;;
+            omitted-graph) printf '{"prefix":"crew"}'; exit 0 ;;
+        esac
+        printf '{"prefix":"%s","graph":"%s"}' "$prefix" "$graph" ;;
     export)
         mkdir "$3" ;;
     import)
@@ -53,7 +60,7 @@ pub(super) fn recording_sd(dir: &Path, fault: &str) -> (PathBuf, PathBuf) {
     (sd, calls)
 }
 
-fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
+pub(super) fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("crew");
     fs::create_dir(&root).unwrap();
