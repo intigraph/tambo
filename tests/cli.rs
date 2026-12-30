@@ -5692,8 +5692,7 @@ echo demo
     };
     let config = store.join("shantytown.toml");
     let database = store.join(".seeds/seeds.db");
-    let mut saved = None;
-    for _ in 0..2 {
+    let apply_and_probe = || {
         apply()
             .success()
             .stdout(predicate::str::contains("tmux sessions visible"));
@@ -5703,31 +5702,34 @@ echo demo
         assert_eq!(doc["env"]["SHANTY_BACKEND"].as_str(), Some("seeds"));
         assert_eq!(doc["env"]["SHANTY_SD_STORE"].as_str(), database.to_str());
         assert!(database.is_file());
-        assert_eq!(saved.get_or_insert(body.clone()), &body);
+        assert!(bin.join("st-registered.log").is_file());
+        fs::rename(bin.join("sd"), bin.join("sd-hidden")).unwrap();
+        if let Some(reader) = reader {
+            Command::new(reader)
+                .env_clear()
+                .env("HOME", root)
+                .env("PATH", &bin)
+                .current_dir(root)
+                .arg("--root")
+                .arg(&store)
+                .args(["task", "probe"])
+                .assert()
+                .failure()
+                .stderr(predicate::str::contains("seeds backend"))
+                .stderr(predicate::str::contains("sd where"))
+                .stderr(predicate::str::contains(database.to_str().unwrap()))
+                .stderr(predicate::str::contains("No such file or directory: 'sd'"));
+        }
         assert!(!store.join("items").exists());
-    }
-    assert!(bin.join("st-registered.log").is_file());
-    fs::remove_file(bin.join("sd")).unwrap();
+        body
+    };
+    let fresh = apply_and_probe();
+    fs::rename(bin.join("sd-hidden"), bin.join("sd")).unwrap();
+    assert_eq!(apply_and_probe(), fresh);
     apply()
         .failure()
         .stderr(predicate::str::contains("seeds: FAILED"));
-    assert_eq!(fs::read_to_string(config).unwrap(), saved.unwrap());
-    if let Some(reader) = reader {
-        Command::new(reader)
-            .env_clear()
-            .env("HOME", root)
-            .env("PATH", &bin)
-            .current_dir(root)
-            .arg("--root")
-            .arg(&store)
-            .args(["task", "probe"])
-            .assert()
-            .failure()
-            .stderr(predicate::str::contains("seeds backend"))
-            .stderr(predicate::str::contains("sd where"))
-            .stderr(predicate::str::contains(database.to_str().unwrap()))
-            .stderr(predicate::str::contains("No such file or directory: 'sd'"));
-    }
+    assert_eq!(fs::read_to_string(config).unwrap(), fresh);
     assert!(!store.join("items").exists());
 }
 
