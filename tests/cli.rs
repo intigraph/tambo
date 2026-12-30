@@ -5337,7 +5337,8 @@ exit 2
 fn crew_socket_plan_apply_and_recovery() {
     use std::os::unix::fs::MetadataExt;
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+    // macOS temporary paths can start with /var, a symlink rejected by the store.
+    let root = &temp.path().canonicalize().unwrap();
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     install_fakes(root, &bin);
