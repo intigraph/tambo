@@ -153,10 +153,42 @@ tambo plan --profile crew --crew shantytown --shanty-root "$store" --tmux-socket
 tambo install
 ```
 
+### Set up the socket and Seeds together
+
 The plan records `root` and `socket` under `[crew.shantytown]`. This also works
-with `--crew both`. The store's parent must exist. Tambo can create the store
-and writes only the socket setting in its `shantytown.toml`. It checks the
-configuration with the reviewed Shantytown 0.4.0 in an empty test registry.
+with `--crew both`. With that pair, `tambo apply` and `tambo install` configure
+both `[tmux] socket` and the Seeds board in `shantytown.toml`, even if the
+socket already matches or you pass `--skip-install`. The store's parent must
+exist. Tambo can create the store and the configuration file.
+
+- **Existing board.** Tambo reads `[env]` in the store's configuration.
+  Supply `SEEDS_GRAPH`, a prefix (`SHANTY_SD_PREFIX` or `SEEDS_PREFIX`) and
+  one location. Use an absolute path to a nonempty database
+  (`SHANTY_SD_STORE` or `SEEDS_QUIPU_STORE`) or a credential-free Quipu base
+  URL (`SHANTY_SD_QUIPU` or `SEEDS_QUIPU_URL`). Each pair must agree if both
+  keys exist. Tambo fills in missing aliases and `SHANTY_BACKEND = "seeds"`,
+  preserving the selection and unrelated settings.
+- **Fresh store with no selection.** Tambo runs `sd` in a temporary directory
+  inside the store. It initializes an empty project with prefix `crew`, uses
+  the graph returned by `sd init`, and checks the empty database after export
+  and import with `sd info`. It moves the project to `$store/.seeds` and
+  saves the selection pointing to `$store/.seeds/seeds.db`. A repeat run
+  reuses that board.
+
+If staging fails, Tambo discards the temporary project before writing the
+configuration. The store directory may remain. Fix the reported `sd` error
+and retry the same plan. If saving the configuration fails after the move,
+Tambo attempts to move the project back. Inspect both the file and the
+project before retrying if rollback or later verification fails.
+
+For a partial selection, conflicting aliases, two locations or another
+backend, back up the store and reconcile `[env]` with the intended board.
+An existing tracker or `.seeds` or `.quipu` directory without a selection
+requires explicit board selection. Existing tasks in `items/` require
+migration. Stop and preserve the data instead of deleting it to force setup.
+
+Tambo checks the configuration with the reviewed Shantytown 0.4.0 in an
+empty test registry.
 The upstream 0.4.0 tag supports this socket and attach workflow but lacks
 the separate `st ops hooks` interface. A full stack install that needs hook
 registration or verification will report that failure even after the socket
@@ -166,8 +198,10 @@ in place and consult its help before changing anything.
 
 ### Repair an existing install
 
-Recovery requires an existing store. Only plan-based installation can create
-the store directory. For both workflows, use an absolute path with no
+Use `tambo crew-socket` for socket-only repair. It requires an existing
+store and can create `shantytown.toml` or add a missing `[tmux] socket`.
+It leaves a matching socket alone and neither initializes nor verifies
+a Seeds board. For both workflows, use an absolute path with no
 symbolic links in any component.
 
 Find the original store and socket from the crew's launch settings. For
@@ -188,11 +222,30 @@ A conflicting or explicitly empty socket in `[tmux]` or
 resolve the discrepancy before retrying. The recovery command leaves agents
 and sessions running and does not update saved plans.
 
-In a fresh shell outside tmux, set the store again and replace `demo` with
-the registered name. Shantytown 0.4.0 supports the following check.
+### Verify from a fresh shell
+
+Open a shell outside tmux without board or socket overrides. Set the store
+again and compare `[env]` and `[tmux]` in `$store/shantytown.toml` with the
+intended board and server. For a local project initialized by Tambo, run
 
 ```sh
 store="$HOME/project/.shanty"
+(cd "$store" && sd info --json)
+```
+
+Check `graph`, `config.issue_prefix` and `database_path` against the saved
+selection. For an external board, local project discovery can point elsewhere.
+If `st --root "$store" work item show --help` is supported, read a known
+item with `st --root "$store" work item show "$id"` after setting `id` to
+its ID. Confirm its title. An empty board or an unavailable command leaves
+that read unproven. The socket check alone cannot confirm board access.
+
+For the socket, use the saved name (here `shanty`) and replace `demo` with
+the registered agent name. Shantytown 0.4.0 supports this check.
+
+```sh
+store="$HOME/project/.shanty"
+tmux -L shanty list-sessions
 st --root "$store" attach --no-start demo
 ```
 
