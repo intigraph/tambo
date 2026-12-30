@@ -1,0 +1,117 @@
+#![cfg(unix)]
+
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::Path,
+    time::UNIX_EPOCH,
+};
+
+use assert_cmd::Command;
+use predicates::str::contains;
+
+fn fixture(original: &str) -> (tempfile::TempDir, Command) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let store = root.join("store");
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = store.join("shantytown.toml");
+    fs::write(&path, original).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+
+    for (tool, script) in [
+        (
+            "st",
+            r#"if [ "$1" = --version ]; then echo 'st 0.4.0'; exit; fi
+test "$1" = --root
+test "$3 $4 $5 $6" = "--registry files roles --check"
+test -f "$2/shantytown.toml""#,
+        ),
+        (
+            "tmux",
+            r#"test "$1 $2 $3" = "-L blue list-sessions"
+echo demo"#,
+        ),
+    ] {
+        let exe = root.join(tool);
+        fs::write(&exe, format!("#!/bin/sh -e\n{script}\n")).unwrap();
+        fs::set_permissions(exe, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tambo"));
+    cmd.current_dir(&root)
+        .env_clear()
+        .env("HOME", &root)
+        .env("TMPDIR", &root)
+        .env("PATH", &root)
+        .args(["crew-socket", "--shanty-root"])
+        .arg(store)
+        .args(["--tmux-socket", "blue"]);
+    (temp, cmd)
+}
+
+fn assert_unchanged(path: &Path, expected: &str, run: impl FnOnce()) {
+    // Detect both replacement and in-place rewrites, even on coarse clocks.
+    let file = fs::File::open(path).unwrap();
+    file.set_modified(UNIX_EPOCH).unwrap();
+    let before = file.metadata().unwrap();
+    run();
+    let after = path.metadata().unwrap();
+    assert_eq!(fs::read(path).unwrap(), expected.as_bytes());
+    assert_eq!(after.mode(), before.mode());
+    assert_eq!(after.ino(), before.ino());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+}
+
+fn check_selection(tmux: &str) {
+    let original = format!("# preferences\n{tmux} # keep this\n[startup]\nmode = 'lite'\n");
+    let (temp, mut cmd) = fixture(&original);
+    let path = temp.path().join("store/shantytown.toml");
+    cmd.assert()
+        .success()
+        .stdout(contains("tmux sessions visible"));
+
+    let saved = fs::read_to_string(&path).unwrap();
+    let mut expected: toml::Table = toml::from_str(&original).unwrap();
+    expected["tmux"]
+        .as_table_mut()
+        .unwrap()
+        .insert("socket".into(), "blue".into());
+    assert_eq!(toml::from_str::<toml::Table>(&saved).unwrap(), expected);
+    assert!(saved.contains("# preferences"));
+    assert!(saved.contains("# keep this"));
+    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o640);
+    assert_unchanged(&path, &saved, || {
+        cmd.assert().success();
+    });
+}
+
+#[test]
+fn selects_socket_once_in_inline_table() {
+    check_selection("tmux = { history = 500, mouse = true }");
+}
+
+#[test]
+fn selects_socket_once_with_dotted_keys() {
+    check_selection("tmux.history = 500\ntmux.mouse = true");
+}
+
+#[test]
+fn refuses_conflicting_sockets_and_non_tables_without_writing() {
+    for (input, error) in [
+        (
+            "tmux = { socket = 'red', mouse = true }",
+            "conflicting [tmux] socket",
+        ),
+        ("tmux.socket = 'red'", "conflicting [tmux] socket"),
+        ("tmux = false", "expected a [tmux] table"),
+    ] {
+        let original = format!("# preferences\n{input} # keep this\n");
+        let (temp, mut cmd) = fixture(&original);
+        let path = temp.path().join("store/shantytown.toml");
+        assert_unchanged(&path, &original, || {
+            cmd.assert().failure().stderr(contains(error));
+        });
+    }
+}
