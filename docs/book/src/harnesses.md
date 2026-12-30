@@ -158,3 +158,42 @@ intended session on a device are three separate observations. Codex pairing
 does not apply to agy. OpenCode's server commands and remote MCP entries
 do not establish access to a running terminal. If evidence is ambiguous,
 leave access unverified and keep the session local.
+
+## Bobbin acceptance checklist
+
+Use this checklist for every new harness and every adapter upgrade. See
+[Using it with agents](agents.md) for setup and feedback examples. Run live
+checks only in an authorized test environment with non-sensitive data.
+
+- [ ] **Prove delivery.** Ask the native model to return only the injection
+  ID from its context. Include a distinctive indexed symbol in the prompt,
+  but no ID. Disable tool calls. Have the real prompt hook generate a fresh,
+  unique ID hidden from the user prompt. Match the hook's ID exactly to the
+  native response for that turn. A hook receipt alone cannot prove delivery.
+- [ ] **Check both formats.** Repeat with plain text and the harness's JSON
+  context envelope. Verify the model receives the snippets and ID once in
+  each case. Record unsupported formats explicitly.
+- [ ] **Rule out replay.** With new injection disabled, inspect the next
+  prompt in the same session and a prompt in a separate concurrent session.
+  Expect zero copies of the previous injection in either hook output or
+  newly added context. Check conversation history separately.
+- [ ] **Bound failures.** Use synthetic fixtures for empty output, malformed
+  JSON, a failing hook and a stalled hook. Record the timeout and elapsed
+  time. The turn must continue within the bound without stale context or
+  a false success. Reject missing, mismatched and replayed IDs in the test.
+- [ ] **Check Stop.** For one completed turn, verify the Bobbin feedback
+  reminder and Quipu capture each run exactly once alongside one another.
+  Simulate duplicate Stop events and check the counts stay at one. A
+  reminder must never submit a rating on its own.
+- [ ] **Verify feedback.** Call `feedback_submit` only with write permission
+  for an observed, unrated injection from this session. Choose `useful`,
+  `noise` or `harmful`. In `reason`, describe the effect and suggest a
+  concrete ranking change, such as ranking a definition above release
+  notes. Skip and record why if the tool is unavailable or eligibility is
+  uncertain. Use a synthetic tool to verify zero writes for unauthorized,
+  unseen or already rated IDs and no duplicate rating on retry.
+- [ ] **Record evidence.** Label each result **live**, **simulated** or
+  **skipped**. Record harness, adapter and Bobbin versions, output format,
+  redacted prompt and response, matching ID aliases and event counts.
+  Keep secrets out of prompts, feedback and evidence. Leave live support
+  unverified wherever only simulations or skipped checks are available.
