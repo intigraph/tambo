@@ -193,6 +193,27 @@ fn install_fakes(root: &Path, bin: &Path) {
         "quipu",
         r#"
 if [ "${1:-}" = "--version" ]; then echo 'quipu @QUIPU@'; exit 0; fi
+if [ "${1:-}" = model ] || [ "${1:-}" = doctor ]; then
+  [ "$3" = --db ] && [ ! -e "$4" ] && [ "$4" != ".caboodle/quipu.db" ] || exit 9
+  echo "$1 $2" >> "$HOME/search.log"
+  if [ "$1 $2" = "model install" ]; then
+    [ -f "$HOME/model-cache" ] || echo fetched >> "$HOME/model-cache"
+    exit 0
+  fi
+  [ "$2" = search ] || exit 8
+  if [ -n "${FAKE_RUNTIME_ERROR:-}" ]; then
+    echo "$FAKE_RUNTIME_ERROR" >&2
+    exit 101
+  fi
+  config="$HOME/.config/bobbin/config.toml"
+  if [ -f .bobbin/config.toml ]; then config=.bobbin/config.toml; fi
+  if [ ! -f "$HOME/model-cache" ]; then
+    grep -q 'model_path = "custom.onnx"' "$config" || exit 7
+    grep -q 'tokenizer_path = "custom.json"' "$config" || exit 7
+  fi
+  printf '{"semantic_provider_ready":%s,"keyword_ready":%s,"configured_mode":"auto"}\n' "${FAKE_PROVIDER:-true}" "${FAKE_KEYWORD:-true}"
+  exit 0
+fi
 if [ "${1:-}" = "import" ]; then
   printf '%s\n' "$*" >> "$FAKE_QUIPU_IMPORT_LOG"
   if [ "${FAKE_QUIPU_IMPORT_MODE:-}" = quarantined ]; then
@@ -5845,4 +5866,199 @@ esac
             }
         }
     }
+}
+
+#[test]
+fn quipu_search_first_launch_and_reinstall_use_the_native_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    for n in 1..=2 {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .args(["quickstart", "--no-agent-hooks"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("ready for hybrid search"));
+        assert_eq!(
+            fs::read_to_string(home.join("search.log")).unwrap(),
+            "model install\ndoctor search\n".repeat(n)
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("model-cache")).unwrap(),
+            "fetched\n"
+        );
+        // Mirror the companion server's project-first startup defaults. Explicit
+        // paths would bypass the native cache, even if only one was supplied.
+        let config = [".bobbin/config.toml", ".config/bobbin/config.toml"]
+            .map(|file| home.join(file))
+            .into_iter()
+            .find(|path| path.exists())
+            .unwrap();
+        let config: toml::Value = toml::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+        let quipu = config.get("quipu").unwrap();
+        let embedding = |key| quipu.get("embedding").and_then(|table| table.get(key));
+        let search = |key| quipu.get("search").and_then(|table| table.get(key));
+        assert!(embedding("model_path").is_none() && embedding("tokenizer_path").is_none());
+        assert!(embedding("auto_embed").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("mode").map_or(true, |v| v.as_str() == Some("auto")));
+        assert!(search("hybrid").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("keyword").is_none());
+        assert!(!home.join(".caboodle/quipu.db").exists());
+    }
+    for (key, message) in [
+        ("FAKE_PROVIDER", "semantic provider unavailable"),
+        ("FAKE_KEYWORD", "keyword index unavailable"),
+    ] {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .env(key, "false")
+            .arg("apply")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(message));
+    }
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn quipu_search_runtime_repair_respects_overrides_and_checks_download() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("cargo-home/bin");
+    fs::create_dir_all(&bin).unwrap();
+    install_fakes(home, &bin);
+    fake_tool(
+        &bin,
+        "curl",
+        r#"
+echo "$*" >> "$HOME/runtime.log"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output" ]; then echo invalid > "$2"; exit 0; fi
+  shift
+done
+exit 1
+"#,
+    );
+    let library = if cfg!(target_os = "macos") {
+        "libonnxruntime.dylib"
+    } else {
+        "libonnxruntime.so"
+    };
+    let run = || {
+        let mut cmd = command(home, &bin);
+        cmd.env_remove("QUIPU_SERVER")
+            .env_remove("ORT_DYLIB_PATH")
+            .env(
+                "FAKE_RUNTIME_ERROR",
+                format!("Failed to load ONNX Runtime dylib: failed to load from `{library}`"),
+            )
+            .args(["quickstart", "--no-agent-hooks"]);
+        cmd
+    };
+    run()
+        .env("ORT_DYLIB_PATH", "/explicit")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("doctor search failed"));
+    assert!(!home.join("runtime.log").exists());
+    run().assert().failure().stderr(predicate::str::contains(
+        "ONNX Runtime archive checksum mismatch",
+    ));
+    assert!(fs::read_to_string(home.join("runtime.log"))
+        .unwrap()
+        .contains("microsoft/onnxruntime/releases/download/v1.23.2/"));
+    assert!(!bin.join(library).exists());
+}
+
+#[test]
+fn quipu_search_respects_project_precedence_and_custom_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let run = || {
+        let mut c = command(home, &bin);
+        c.env_remove("QUIPU_SERVER").arg("apply");
+        c
+    };
+    let config = home.join(".bobbin/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    for body in [
+        "[quipu.embedding]\nauto_embed = false",
+        "[quipu.search]\nmode = 'keyword'",
+    ] {
+        fs::write(&config, body).unwrap();
+        run().assert().success();
+        assert_eq!(fs::read_to_string(&config).unwrap(), body);
+        assert!(!home.join("search.log").exists());
+    }
+    fs::write(&config, "[quipu.embedding]\nmodel_path = 'one'").unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("set both"));
+    let body = r#"[quipu.embedding]
+model_path = "custom.onnx"
+tokenizer_path = "custom.json"
+[quipu.search]
+hybrid = false
+"#;
+    fs::write(&config, body).unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("custom.onnx"));
+    for file in ["custom.onnx", "custom.json"] {
+        fs::write(home.join(file), "fixture").unwrap();
+    }
+    run()
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("preserving search overrides"));
+    assert_eq!(
+        fs::read_to_string(home.join("search.log")).unwrap(),
+        "doctor search\n"
+    );
+    assert_eq!(fs::read_to_string(config).unwrap(), body);
+}
+
+#[test]
+fn quipu_search_download_requires_a_local_plan_with_model_setup_enabled() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let path = home.join("caboodle-plan.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    let setting = "install_default_model = true";
+    assert!(original.contains(setting));
+    command(home, &bin).arg("apply").assert().success();
+    command(home, &bin)
+        .env_remove("QUIPU_SERVER")
+        .args(["apply", "--skip-install"])
+        .assert()
+        .success();
+    for replacement in ["install_default_model = false", ""] {
+        fs::write(&path, original.replace(setting, replacement)).unwrap();
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .arg("apply")
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("default model setup skipped"));
+    }
+    assert!(!home.join("search.log").exists());
 }

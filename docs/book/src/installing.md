@@ -129,6 +129,53 @@ server's `GET /version` per-feature compile map), and
 artifacts (a mismatched download is deleted and fails the step; verify
 re-hashes the artifacts on disk).
 
+## Local Quipu search
+
+New local plans include `install_default_model = true` under
+`[stack_config.quipu]`. On the first install, Quipu downloads its pinned
+MiniLM model and tokenizer (about 91 MB) to its versioned user data cache.
+Repeat installs verify and reuse the files. Tambo runs `quipu model install`
+with an unused temporary database path so installation cannot prepare an
+existing database. It then runs `quipu doctor search` against a fresh store
+to check the semantic provider and keyword index before imports.
+A new store can have a working provider and zero vectors.
+
+If the managed Quipu release reports a missing ONNX Runtime library during
+default model setup, Tambo downloads the CPU runtime from Microsoft's
+1.23.2 release, verifies the archive checksum and installs the library
+beside Quipu in the Cargo bin directory. Other programs in that directory
+using the same loader may also find it. Tambo retries the check once.
+It preserves existing files and leaves runtime setup to you if you set
+`ORT_DYLIB_PATH` or supply custom model paths.
+
+Quipu's full build discovers that cache automatically. It embeds new writes
+by default. With `[quipu.search]` defaults of `mode = "auto"`, `hybrid = true`
+and a complete keyword index, text queries combine semantic and keyword
+results. Tambo leaves those keys unset so Quipu can distinguish new stores
+from existing ones. Local `quipu mcp` starts the companion server in stdio
+mode. Use the same account, data directory and working directory for the
+CLI and server. The first file found wins, starting with
+`.bobbin/config.toml` in that directory, then `~/.config/bobbin/config.toml`.
+A project file replaces the entire user configuration.
+
+To skip default provisioning, set `install_default_model = false` in the
+plan before applying it. This keeps an existing cache intact. Tambo also
+honors `[quipu.embedding]` with `auto_embed = false` and explicit keyword
+mode. Use `--skip-install` to skip automatic model downloads on managed
+machines. External Quipu and remote plans (`QUIPU_SERVER` or `quipu_mcp`)
+leave model setup to the owner. An explicit `--embedding-model` spec
+still provisions its listed artifacts. To activate custom files, set
+both `model_path` and `tokenizer_path` under `[quipu.embedding]` in the
+effective file, preferably as absolute paths, and set the model's dimension.
+
+**Upgrading** — Older plans omit the switch. Add `install_default_model = true`
+under `[stack_config.quipu]` and rerun `tambo install`. Restart existing local
+MCP and server processes to load the cache. If setup fails, check for a
+current full Quipu build with ONNX support, a writable data directory and
+network access for the initial download. Run `quipu doctor search --db PATH`
+on the intended store to inspect provider readiness, vector count and keyword
+coverage. Older facts may need separate backfill. Tambo never reindexes them.
+
 ## Registering MCP servers
 
 Tambo owns binary installation, version convergence, and functional proof.
