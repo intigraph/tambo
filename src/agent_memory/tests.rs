@@ -227,6 +227,89 @@ fn private_plan_does_not_mutate_targets_and_pins_generated_source() {
         .exists());
 }
 #[test]
+fn bobbin_reinstall_and_rollback_preserve_independent_stop_hooks() {
+    let temp = tempfile::tempdir().unwrap();
+    let (directory, mut owner) = prepare(temp.path());
+    let registry = owner.root.join("hook-bundles");
+    fs::create_dir_all(&registry).unwrap();
+    let quipu: Value = serde_json::from_str(include_str!("../../hook-bundles/quipu.json")).unwrap();
+    let feedback = json!({
+        "schema": "st.hook-bundle/1", "name": "feedback", "version": "1",
+        "owner": "fixture", "roles": ["*"],
+        "hooks": [{"event": "Stop", "command": "fixture-reminder", "harnesses": ["claude", "codex"]}]
+    });
+    for bundle in [quipu, feedback] {
+        let name = bundle["name"].as_str().unwrap();
+        fs::write(registry.join(format!("{name}.json")), bundle.to_string()).unwrap();
+        owner.registry.push(bundle);
+    }
+    let before = owner.registry.clone();
+    let shipped: Value =
+        serde_json::from_str(include_str!("../../hook-bundles/bobbin.json")).unwrap();
+
+    // Inspect registrations only. The memory plan also owns unrelated prompt and Stop hooks.
+    let check = |owner: &Owner, installed: bool| {
+        for harness in ["claude", "codex", "opencode", "agy"] {
+            let mut prompts = Vec::new();
+            let mut stops = Vec::new();
+            for bundle in &owner.registry {
+                if bundle["name"] == BUNDLE_NAME {
+                    continue;
+                }
+                for hook in bundle["hooks"].as_array().unwrap() {
+                    if let Some(names) = hook.get("harnesses") {
+                        if !names.as_array().unwrap().iter().any(|name| name == harness) {
+                            continue;
+                        }
+                    }
+                    let command = hook["command"].as_str().unwrap();
+                    match hook["event"].as_str().unwrap() {
+                        "UserPromptSubmit" => prompts.push(command),
+                        "Stop" => stops.push(command),
+                        _ => {}
+                    }
+                }
+            }
+            if installed {
+                assert_eq!(
+                    prompts,
+                    ["bobbin hook inject-context --budget 60 || true"],
+                    "{harness}"
+                );
+            } else {
+                assert!(prompts.is_empty(), "{harness}");
+            }
+            stops.sort_unstable();
+            if matches!(harness, "claude" | "codex") {
+                assert_eq!(
+                    stops,
+                    [
+                        "$HOME/.gt/hooks/quipu-session-capture.sh",
+                        "fixture-reminder"
+                    ],
+                    "{harness}"
+                );
+            } else {
+                assert!(stops.is_empty(), "{harness}");
+            }
+        }
+    };
+
+    check(&owner, false);
+    for _ in 0..2 {
+        lifecycle::apply(&directory, &mut owner).unwrap();
+        let registered: Value =
+            serde_json::from_slice(&fs::read(registry.join("bobbin.json")).unwrap()).unwrap();
+        assert_eq!(registered, shipped);
+        check(&owner, true);
+    }
+    lifecycle::restore(&directory, &mut owner).unwrap();
+    check(&owner, false);
+    assert_eq!(owner.registry, before);
+    assert!(!registry.join("bobbin.json").exists());
+}
+
+#[test]
 fn apply_and_restore_are_lossless_and_keep_prior_bundle_evidence() {
     let temp = tempfile::tempdir().unwrap();
     let (directory, mut owner) = prepare(temp.path());
