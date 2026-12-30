@@ -352,6 +352,9 @@ pub(crate) fn verify_document(doc: &DocumentMut, requested: Option<&Board>) -> R
 mod dangling_links;
 
 #[cfg(all(test, unix))]
+mod export_failure;
+
+#[cfg(all(test, unix))]
 mod init_identity;
 
 #[cfg(all(test, unix))]
