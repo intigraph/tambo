@@ -687,7 +687,7 @@ pub fn repair_owned_quipu_alias() -> Result<String> {
     )
 }
 
-fn selected_quipu_client() -> Result<PathBuf> {
+pub(crate) fn selected_quipu_client() -> Result<PathBuf> {
     let owned = cargo_program("quipu");
     if owned.is_file() {
         return Ok(owned);

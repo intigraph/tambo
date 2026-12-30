@@ -49,6 +49,7 @@ mod quipu_credential;
 mod quipu_layout;
 #[cfg(unix)]
 pub mod quipu_mcp;
+mod quipu_search;
 #[cfg(all(test, unix))]
 mod test_exec;
 pub mod vocabulary;
