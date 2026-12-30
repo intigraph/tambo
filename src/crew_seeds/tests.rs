@@ -71,6 +71,56 @@ fn conflicting_or_incomplete_config_remains_untouched() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn linked_config_is_refused_before_board_bootstrap() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let sd = dir.path().join("sd");
+    let called = dir.path().join("sd-called");
+    fs::write(&sd, "#!/bin/sh\n: > \"${0%/*}/sd-called\"\nexit 1\n").unwrap();
+    fs::set_permissions(&sd, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let control = dir.path().join("control");
+    fs::create_dir(&control).unwrap();
+    let target = control.join("shantytown.toml");
+    fs::write(&target, "# keep\n[env]\n").unwrap();
+    assert_eq!(apply(&control, Some(&remote()), &sd).unwrap(), remote());
+    assert_eq!(verify(&control, None).unwrap(), remote());
+    let original = fs::read(&target).unwrap();
+
+    for name in ["valid", "dangling"] {
+        if name == "dangling" {
+            fs::remove_file(&target).unwrap();
+        }
+        let root = dir.path().join(name);
+        fs::create_dir(&root).unwrap();
+        let config = root.join("shantytown.toml");
+        symlink(&target, &config).unwrap();
+
+        let assert_unchanged = || {
+            assert_eq!(fs::read_link(&config).unwrap(), target);
+            if name == "valid" {
+                assert_eq!(fs::read(&target).unwrap(), original);
+            } else {
+                assert_eq!(
+                    target.symlink_metadata().unwrap_err().kind(),
+                    std::io::ErrorKind::NotFound
+                );
+            }
+            assert!(!called.try_exists().unwrap());
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        };
+        let error = apply(&root, None, &sd).unwrap_err();
+        assert_eq!(error.to_string(), "expected a regular shantytown.toml");
+        assert_unchanged();
+        let error = verify(&root, None).unwrap_err();
+        assert_eq!(error.to_string(), "expected a regular shantytown.toml");
+        assert_unchanged();
+    }
+}
+
 #[test]
 fn file_tasks_and_unselected_projects_block_bootstrap() {
     for existing in ["items/task.json", ".seeds/project-id", ".quipu/local.db"] {
