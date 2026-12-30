@@ -5759,3 +5759,114 @@ esac
         }
     }
 }
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn offline_release_desire_path_checks_the_requested_archive_before_extraction() {
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fake_tool(&bin, "dp", "echo 'dp v0.1.0'");
+    let before = fs::read(bin.join("dp")).unwrap();
+    fake_tool(&bin, "tar", "touch \"$HOME/extracted\"; exit 99");
+    fake_tool(
+        &bin,
+        "curl",
+        r#"
+out=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --output|-o) shift; out=$1 ;;
+    https://*) url=$1 ;;
+  esac
+  shift
+done
+base=https://github.com/scbrown/desire-path/releases/download/@DP_TAG@
+case "$url" in
+  https://api.github.com/repos/scbrown/desire-path/releases/latest) cat "$HOME/latest.json" ;;
+  "$base/desire-path_@DP@_linux_amd64.tar.gz") cp "$HOME/archive" "$out" ;;
+  "$base/checksums.txt") cp "$HOME/sums" "$out" ;;
+  *) exit 99 ;;
+esac
+"#,
+    );
+    command(home, &bin)
+        .args(["plan", "--profile", "retrieval"])
+        .assert()
+        .success();
+    let archive = p("desire-path_@DP@_linux_amd64.tar.gz");
+    let other = p("desire-path_@DP@_linux_arm64.tar.gz");
+    let bytes =
+        include_bytes!("fixtures/releases/fixture-demo-v0.1.0-x86_64-unknown-linux-gnu.tar.gz");
+    fs::write(home.join("archive"), bytes).unwrap();
+    let actual = format!("{:x}", Sha256::digest(bytes));
+    let different = format!("{:x}", Sha256::digest(&bytes[1..]));
+    let decoy = format!("{actual}  {other}");
+    for (asset, sums, error) in [
+        (&other, decoy.clone(), "lacks unique asset"),
+        (&archive, decoy.clone(), "exactly one SHA256"),
+        (
+            &archive,
+            format!("{decoy}\n{different}  {archive}"),
+            "release archive SHA256 mismatch",
+        ),
+    ] {
+        let metadata = serde_json::json!({
+            "tag_name": p("@DP_TAG@"), "draft": false, "prerelease": false,
+            "assets": [{"name": asset}, {"name": "checksums.txt"}]
+        });
+        fs::write(home.join("latest.json"), metadata.to_string()).unwrap();
+        fs::write(home.join("sums"), sums).unwrap();
+        command(home, &bin)
+            .args(["update-release", "--tool", "desire-path"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(error));
+        assert!(!home.join("extracted").exists());
+        assert_eq!(fs::read(bin.join("dp")).unwrap(), before);
+    }
+}
+
+#[test]
+fn offline_release_crew_refuses_wrong_wheel_before_venv() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    fs::remove_file(bin.join("st")).unwrap();
+    fake_tool(&bin, "python3", "touch \"$HOME/venv-attempt\"; exit 99");
+    fake_tool(
+        &bin,
+        "curl",
+        r#"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --output|-o) shift; out=$1 ;;
+    https://*) url=$1 ;;
+  esac
+  shift
+done
+test "$url" = https://github.com/scbrown/shantytown/releases/download/v0.4.0/shantytown-0.4.0-py3-none-any.whl
+echo 'wrong wheel' > "$out"
+"#,
+    );
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    command(home, &bin)
+        .env("PATH", &path)
+        .args(["plan", "--profile", "crew", "--crew", "shantytown"])
+        .assert()
+        .success();
+    command(home, &bin)
+        .env("PATH", &path)
+        .arg("apply")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Shantytown wheel checksum mismatch",
+        ));
+    assert!(!home.join("venv-attempt").exists());
+}
