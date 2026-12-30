@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.20.2](https://github.com/intigraph/tambo/compare/v0.20.1...v0.20.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **crew-seeds:** refuse endpoints with a port but no host ([#508](https://github.com/intigraph/tambo/issues/508)) ([7d76c26](https://github.com/intigraph/tambo/commit/7d76c261d5706f2763dda628df4ebdf3942a73d8))
+* **crew:** decline setup when st reports no version of its own ([#517](https://github.com/intigraph/tambo/issues/517)) ([df12fd1](https://github.com/intigraph/tambo/commit/df12fd10f3bcaefe32850e98540e52c6a13cbbc5))
+* **crew:** distinguish empty tmux listings from failed probes ([#523](https://github.com/intigraph/tambo/issues/523)) ([67b0f7d](https://github.com/intigraph/tambo/commit/67b0f7d5e5eae81b505ea02b4c1bfbd90b5d7282))
+* **quipu:** prepare the default model and check fresh search readiness ([#522](https://github.com/intigraph/tambo/issues/522)) ([0e25ef5](https://github.com/intigraph/tambo/commit/0e25ef58e94a9b7e788343d1f1a5e8830b402f48))
+
 ## [0.20.1](https://github.com/intigraph/tambo/compare/v0.20.0...v0.20.1) (2026-12-30)
 
 
