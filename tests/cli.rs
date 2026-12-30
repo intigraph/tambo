@@ -5503,7 +5503,10 @@ exit 0
             .arg(&store)
             .args(["--tmux-socket", "demo"])
             .assert();
-        assert_eq!(fs::read_to_string(root.join("checked")).unwrap().trim(), case);
+        assert_eq!(
+            fs::read_to_string(root.join("checked")).unwrap().trim(),
+            case
+        );
         if case == "silent" {
             result.success();
             assert!(config.is_file());
