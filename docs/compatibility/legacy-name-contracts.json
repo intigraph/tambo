@@ -1240,6 +1240,12 @@
       },
       "reason": "Explicit compatibility: retained Rust import ABI, persisted state/configuration/environment keys, old executable and version/refusal probes; current product prose is renamed."
     },
+    "tests/crew_probe_streams.rs": {
+      "lines": {
+        "0a934d0c3b7bef286bc0f5de6bac5f8604c3a48b931546b9a9e82b1a33f20eb8": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
+    },
     "tests/crew_seeds_endpoint.rs": {
       "lines": {
         "5c2c3d7b331f7d7d2d42b56e111432ea597f5d51d1d77a0c822816b5ae852492": 1
