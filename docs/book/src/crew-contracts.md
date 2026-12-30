@@ -7,16 +7,16 @@ the runtime's security or admission policy.
 
 When the plan selects Shantytown, `tambo verify` checks that `st --version`
 reports the reviewed version. Read the Shantytown output to see how far
-verification went. All three outcomes can pass.
+verification went. All of these outcomes can pass.
 
 - **`verified software only; session readiness unverified`** means the plan
   supplied no Shantytown setup. Tambo checked the executable and skipped
   both socket configuration and session discovery.
 - **`verified socket` followed by `session readiness unverified`** means
   the store's `shantytown.toml` names the planned `[tmux]` socket and passed
-  the Seeds and `st` configuration checks. Listing sessions on that socket
-  failed or returned no output. This cannot tell you whether the server
-  has no sessions or the probe could not reach it.
+  the Seeds and `st` configuration checks. If the message says `tmux listed no
+  sessions`, the listing succeeded with no output. If it suggests checking
+  `tmux -L`, the probe failed and the session list is unknown.
 - **`verified socket` followed by `tmux sessions visible`** means the same
   configuration checks passed and `tmux -L` listed at least one session.
   Tambo does not match session names to agents or check the intended pane.

@@ -156,5 +156,58 @@ class DocumentationLinks(unittest.TestCase):
         self.assertIn("404", json.dumps(result["error_map"]))
 
 
+class ServerErrorRetries(unittest.TestCase):
+    """check-docs.sh with stubbed tools: only server errors are checked again."""
+
+    BUSY = "[503] https://example.org/page | Rejected status code"
+    GONE = "[404] https://example.org/page | Rejected status code"
+
+    def run_check(self, *outcomes):
+        temp = tempfile.TemporaryDirectory(prefix="docs-retry-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        (root / "scripts").mkdir()
+        (root / "bin").mkdir()
+        shutil.copyfile(REPO / "scripts/check-docs.sh", root / "scripts/check-docs.sh")
+        for number, line in enumerate(outcomes, 1):
+            (root / f"outcome-{number}").write_text(line)
+        stubs = {
+            "bin/mdbook": "exit 0",
+            "bin/sleep": f'echo "$1" >> "{root}/sleeps"',
+            "scripts/check-doc-links.sh": (
+                f'echo x >> "{root}/calls"\n'
+                f'line=$(cat "{root}/outcome-$(grep -c x "{root}/calls")")\n'
+                '[ -z "$line" ] || { echo "$line"; exit 2; }'
+            ),
+        }
+        for name, body in stubs.items():
+            (root / name).write_text(f"#!/bin/sh\n{body}\n")
+            (root / name).chmod(0o755)
+        env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}")
+        result = subprocess.run(["sh", str(root / "scripts/check-docs.sh")], env=env,
+                                capture_output=True, text=True, timeout=20)
+        sleeps = root / "sleeps"
+        waited = sleeps.read_text().split() if sleeps.exists() else []
+        calls = len((root / "calls").read_text().split())
+        return result, calls, waited
+
+    def test_recovered_server_passes(self):
+        result, calls, waited = self.run_check(self.BUSY, "")
+        self.assertEqual((result.returncode, calls, waited), (0, 2, ["10"]))
+        self.assertIn(self.BUSY, result.stdout)
+
+    def test_persistent_server_error_fails(self):
+        result, calls, waited = self.run_check(self.BUSY, self.BUSY, self.BUSY)
+        self.assertEqual((result.returncode, calls, waited), (2, 3, ["10", "20"]))
+
+    def test_broken_link_fails_without_another_check(self):
+        result, calls, waited = self.run_check(self.GONE)
+        self.assertEqual((result.returncode, calls, waited), (2, 1, []))
+
+    def test_clean_links_are_checked_once(self):
+        result, calls, waited = self.run_check("")
+        self.assertEqual((result.returncode, calls, waited), (0, 1, []))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
