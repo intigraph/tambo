@@ -175,6 +175,49 @@ fn reinstall_requires_matching_endpoint_and_store_aliases() {
 
 #[cfg(unix)]
 #[test]
+fn reinstall_preserves_board_until_missing_store_is_restored() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (sd, called) = recording_sd(root);
+    let config = root.join("shantytown.toml");
+    let store = root.join("existing.db");
+    let backup = root.join("backup.db");
+    fs::write(&store, b"existing").unwrap();
+    let original = format!(
+        "# keep\n[env]\nSHANTY_BACKEND='seeds'\nSEEDS_GRAPH='urn:example:team'\n\
+         SHANTY_SD_PREFIX='team'\nSEEDS_PREFIX='team'\n\
+         SHANTY_SD_STORE='{0}'\nSEEDS_QUIPU_STORE='{0}'\n",
+        store.display()
+    );
+    fs::write(&config, &original).unwrap();
+    let board = verify(root, None).unwrap();
+    let inode = config.metadata().unwrap().ino();
+    let assert_unchanged = || {
+        assert_eq!(config.metadata().unwrap().ino(), inode);
+        assert_eq!(fs::read(&config).unwrap(), original.as_bytes());
+        assert!(!called.try_exists().unwrap());
+        assert!(!root.join(".seeds").try_exists().unwrap());
+    };
+
+    fs::rename(&store, &backup).unwrap();
+    let error = apply(root, None, &sd).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Seeds requires an existing absolute local store"
+    );
+    assert!(!store.try_exists().unwrap());
+    assert_unchanged();
+
+    fs::rename(&backup, &store).unwrap();
+    assert_eq!(apply(root, None, &sd).unwrap(), board);
+    assert_eq!(fs::read(&store).unwrap(), b"existing");
+    assert_unchanged();
+}
+
+#[cfg(unix)]
+#[test]
 fn linked_config_is_refused_before_board_bootstrap() {
     use std::os::unix::fs::symlink;
 
