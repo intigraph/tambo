@@ -349,6 +349,9 @@ pub(crate) fn verify_document(doc: &DocumentMut, requested: Option<&Board>) -> R
 }
 
 #[cfg(all(test, unix))]
+mod dangling_links;
+
+#[cfg(all(test, unix))]
 mod recovery;
 
 #[cfg(test)]
