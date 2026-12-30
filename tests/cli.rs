@@ -5742,6 +5742,7 @@ echo demo"#,
     let config = store.join("shantytown.toml");
     let original = "# keep\n[startup]\nmode = 'lite'\n";
     fs::write(&config, original).unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     plan_socket_and_seeds(root, &bin, &store);
     let apply = |case: &str| {
         command(root, &bin)
