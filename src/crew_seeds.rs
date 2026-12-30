@@ -347,5 +347,8 @@ pub(crate) fn verify_document(doc: &DocumentMut, requested: Option<&Board>) -> R
     Ok(board)
 }
 
+#[cfg(all(test, unix))]
+mod recovery;
+
 #[cfg(test)]
 mod tests;
