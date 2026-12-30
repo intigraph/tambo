@@ -5702,6 +5702,84 @@ echo 'st 0.68.0'
 }
 
 #[test]
+fn crew_combined_socket_and_seeds_retries_after_roles_warning() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let bin = root.join("bin");
+    let store = root.join("store");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    link_crew_utilities(&bin);
+    fs::rename(bin.join("st"), bin.join("st-hooks")).unwrap();
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" = ops ] && [ "$CASE" = interrupt ]; then
+    test "$2 $3" = "hooks register"
+    echo 'interrupted registration' >&2
+    exit 2
+fi
+if [ "$1" != --root ]; then exec st-hooks "$@"; fi
+test "$3 $4 $5 $6" = "--registry files roles --check"
+grep -q 'socket = "demo-pool"' "$2/shantytown.toml"
+if [ "$CASE" = warning ]; then
+    grep -q 'SHANTY_SD_STORE' "$2/shantytown.toml"
+    echo 'st roles is now st fleet roles; the old spelling goes away in two releases.' >&2
+    touch "$HOME/warned"
+fi
+exit 0
+"#,
+    );
+    fake_tool(
+        &bin,
+        "tmux",
+        r#"test "$1 $2 $3" = "-L demo-pool list-sessions"
+echo demo"#,
+    );
+    fs::create_dir(&store).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = store.join("shantytown.toml");
+    let original = "# keep\n[startup]\nmode = 'lite'\n";
+    fs::write(&config, original).unwrap();
+    plan_socket_and_seeds(root, &bin, &store);
+    let apply = |case: &str| {
+        command(root, &bin)
+            .env("PATH", &bin)
+            .env("CASE", case)
+            .args(["apply", "--skip-install"])
+            .assert()
+    };
+
+    apply("interrupt")
+        .failure()
+        .stderr(predicate::str::contains("interrupted registration"));
+    let saved = fs::read_to_string(&config).unwrap();
+    assert!(saved.starts_with(original));
+    let doc: toml::Value = toml::from_str(&saved).unwrap();
+    assert_eq!(doc["tmux"]["socket"].as_str(), Some("demo-pool"));
+    assert!(store.join(".seeds/seeds.db").is_file());
+
+    apply("warning")
+        .failure()
+        .stderr(predicate::str::contains(
+            "st rejected or warned about the proposed Shantytown configuration",
+        ))
+        .stdout(predicate::str::contains("verified socket").not())
+        .stdout(predicate::str::contains("tmux sessions visible").not());
+    assert!(root.join("warned").is_file());
+    assert!(!bin.join("st-registered.log").exists());
+    assert_eq!(fs::read_to_string(&config).unwrap(), saved);
+
+    apply("silent")
+        .success()
+        .stdout(predicate::str::contains("verified socket demo-pool"))
+        .stdout(predicate::str::contains("tmux sessions visible"));
+    assert!(bin.join("st-registered.log").is_file());
+    assert_eq!(fs::read_to_string(&config).unwrap(), saved);
+}
+
+#[test]
 fn crew_combined_socket_and_seeds_fresh_and_restart() {
     exercise_managed_store(None);
 }
