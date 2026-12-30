@@ -193,7 +193,7 @@ fn install_fakes(root: &Path, bin: &Path) {
         "quipu",
         r#"
 if [ "${1:-}" = "--version" ]; then echo 'quipu @QUIPU@'; exit 0; fi
-if [ "$1" = model ] || [ "$1" = doctor ]; then
+if [ "${1:-}" = model ] || [ "${1:-}" = doctor ]; then
   [ "$3" = --db ] && [ ! -e "$4" ] && [ "$4" != ".caboodle/quipu.db" ] || exit 9
   echo "$1 $2" >> "$HOME/search.log"
   if [ "$1 $2" = "model install" ]; then
@@ -5799,6 +5799,22 @@ fn quipu_search_first_launch_and_reinstall_use_the_native_cache() {
             fs::read_to_string(home.join("model-cache")).unwrap(),
             "fetched\n"
         );
+        // Mirror the companion server's project-first startup defaults. Explicit
+        // paths would bypass the native cache, even if only one was supplied.
+        let config = [".bobbin/config.toml", ".config/bobbin/config.toml"]
+            .map(|file| home.join(file))
+            .into_iter()
+            .find(|path| path.exists())
+            .unwrap();
+        let config: toml::Value = toml::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+        let quipu = config.get("quipu").unwrap();
+        let embedding = |key| quipu.get("embedding").and_then(|table| table.get(key));
+        let search = |key| quipu.get("search").and_then(|table| table.get(key));
+        assert!(embedding("model_path").is_none() && embedding("tokenizer_path").is_none());
+        assert!(embedding("auto_embed").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("mode").map_or(true, |v| v.as_str() == Some("auto")));
+        assert!(search("hybrid").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("keyword").is_none());
         assert!(!home.join(".caboodle/quipu.db").exists());
     }
     for (key, message) in [
@@ -5870,4 +5886,37 @@ hybrid = false
         "doctor search\n"
     );
     assert_eq!(fs::read_to_string(config).unwrap(), body);
+}
+
+#[test]
+fn quipu_search_download_requires_a_local_plan_with_model_setup_enabled() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let path = home.join("caboodle-plan.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    let setting = "install_default_model = true";
+    assert!(original.contains(setting));
+    command(home, &bin).arg("apply").assert().success();
+    command(home, &bin)
+        .env_remove("QUIPU_SERVER")
+        .args(["apply", "--skip-install"])
+        .assert()
+        .success();
+    for replacement in ["install_default_model = false", ""] {
+        fs::write(&path, original.replace(setting, replacement)).unwrap();
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .arg("apply")
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("default model setup skipped"));
+    }
+    assert!(!home.join("search.log").exists());
 }

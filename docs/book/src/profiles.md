@@ -129,14 +129,10 @@ recorded no-op, so re-running converges without re-downloading weights.
 Provisioned artifacts land in `.caboodle/state.json` under `models`, exactly
 like every other step.
 
-**What verify proves today, stated plainly:** verification re-hashes every
-artifact on disk against the plan's pinned digest and goes red on drift or
-absence. It does **not** yet prove an embed-and-search round-trip — the
-installed Quipu exposes no reviewed embeddings contract for Tambo to
-drive, and wiring a proof that cannot fail would be exactly the banner the
-three-proofs rule forbids. When that contract lands, the round-trip
-(auto-embedded episode against an isolated store, absent-control first,
-search finds it) is the check that belongs here.
+Verification re-hashes each custom artifact and fails on drift or absence.
+See [local Quipu search](installing.md#local-quipu-search) for how to activate
+a custom pair or use Quipu's default cache. The provider check during setup
+does not measure recall or prove coverage of existing facts.
 
 ## Reconnect to a Shantytown crew
 

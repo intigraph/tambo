@@ -168,10 +168,7 @@ where
 
 /// Re-hash every provisioned artifact against the plan's pinned digest.
 ///
-/// This proves the bytes on disk are still the reviewed bytes. It does NOT
-/// prove an embed-and-search round-trip: the installed Quipu exposes no
-/// reviewed embeddings contract for Tambo to drive yet, and a proof that
-/// cannot fail would be banner inflation. The book states exactly this split.
+/// Artifact integrity is independent of provider readiness and index coverage.
 pub fn verify(model: &EmbeddingModel) -> Result<()> {
     model.validate()?;
     for artifact in &model.artifacts {

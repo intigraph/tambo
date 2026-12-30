@@ -14,6 +14,7 @@ The plan's schema rejects unknown keys.
 | `shares` | Canonical Quipu share directories to stage during apply. |
 | `quipu_db` | Explicit destination database, required when shares are selected. |
 | `quipu_flavor` | `release` (default) or `lancedb`; see [profiles](profiles.md#quipu-install-flavor). |
+| `stack_config.quipu.install_default_model` | Provision Quipu's pinned model for [local search](installing.md#local-quipu-search). New plans set this to `true`. Omission keeps the previous plan behavior. |
 | `stack_config.quipu.owl.reactive_materialize` | Recommended OWL materialization setting merged into Bobbin's config. |
 | `crew.mode` | `shantytown`, `creel`, `both` or `standalone`. |
 | `crew.durable_owner` | Shantytown for durable crew work, when selected. |
