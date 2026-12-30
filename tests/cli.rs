@@ -5333,11 +5333,7 @@ exit 2
         .success();
 }
 
-#[test]
-fn crew_socket_plan_apply_and_recovery() {
-    use std::os::unix::fs::MetadataExt;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+fn plan_combined_setup(root: &Path) {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     install_fakes(root, &bin);
@@ -5353,6 +5349,12 @@ test "$3 $4 $5 $6" = "--registry files roles --check"
 test -d "$2/crew"
 test -z "${TMUX:-}${SHANTY_TMUX_SOCKET:-}"
 grep -q 'socket = "custom-2"' "$2/shantytown.toml"
+# Only the combined proposal includes the newly staged board.
+if [ -f "$HOME/on-stage" ] && grep -q SEEDS_GRAPH "$2/shantytown.toml"; then
+    test -f "$HOME/store"/.*/.seeds/seeds.db
+    test ! -e "$HOME/store/.seeds"
+    . "$HOME/on-stage"
+fi
 "#,
     );
     fake_tool(
@@ -5367,10 +5369,6 @@ echo demo
     let store = root.join("store");
     fs::create_dir(&store).unwrap();
     fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
-    let path = store.join("shantytown.toml");
-    let original = "# keep\n[startup]\nmode = 'lite'\n";
-    fs::write(&path, original).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     command(root, &bin)
         .args([
             "plan",
@@ -5384,6 +5382,48 @@ echo demo
         .args(["--tmux-socket", "custom-2"])
         .assert()
         .success();
+}
+
+#[test]
+fn crew_combined_setup_protects_competing_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    plan_combined_setup(root);
+    let store = root.join("store");
+    fs::write(
+        root.join("on-stage"),
+        r#"mkdir "$HOME/store/.seeds"
+printf 'competitor' > "$HOME/store/.seeds/project-id""#,
+    )
+    .unwrap();
+
+    command(root, &root.join("bin"))
+        .args(["apply", "--skip-install"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Seeds project changed during setup",
+        ));
+
+    let board = store.join(".seeds");
+    assert_eq!(fs::read(board.join("project-id")).unwrap(), b"competitor");
+    assert_eq!(fs::read_dir(board).unwrap().count(), 1);
+    assert!(!store.join("shantytown.toml").exists());
+    assert_eq!(fs::read_dir(store).unwrap().count(), 1);
+}
+
+#[test]
+fn crew_socket_plan_apply_and_recovery() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    plan_combined_setup(root);
+    let bin = root.join("bin");
+    let store = root.join("store");
+    let path = store.join("shantytown.toml");
+    let original = "# keep\n[startup]\nmode = 'lite'\n";
+    fs::write(&path, original).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     command(root, &bin)
         .env("TMUX", "/other,1,2")
         .env("SHANTY_TMUX_SOCKET", "other")
