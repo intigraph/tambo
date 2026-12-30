@@ -279,18 +279,8 @@ item with `st --root "$store" work item show "$id"` after setting `id` to
 its ID. Confirm its title. An empty board or an unavailable command leaves
 that read unproven. The socket check alone cannot confirm board access.
 
-For the socket, use the saved name (here `shanty`) and replace `demo` with
-the registered agent name. Shantytown 0.4.0 supports this check.
-
-```sh
-store="$HOME/project/.shanty"
-tmux -L shanty list-sessions
-st --root "$store" attach --no-start demo
-```
-
-A visible server only proves that sessions exist. The agent's card must
-also name a live pane. Plain attach can start a missing agent. On other
-versions check `st attach --help` for `--no-start` before attempting this.
+[Confirm the intended pane without starting an agent](crew-contracts.md#shantytown-verification)
+using the socket and store from the plan.
 To reproduce the check without a live server, run
 `sh scripts/test-crew-socket.sh /absolute/path/to/tambo /absolute/path/to/st`
 with the reviewed virtual environment's st executable.
