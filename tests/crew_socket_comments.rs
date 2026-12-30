@@ -43,7 +43,7 @@ echo demo"#,
         .unwrap()
         .insert("socket".into(), "blue".into());
 
-    let mut select = || {
+    let select = || {
         Command::new(env!("CARGO_BIN_EXE_tambo"))
             .current_dir(&root)
             .env_clear()
