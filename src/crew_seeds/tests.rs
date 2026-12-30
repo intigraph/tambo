@@ -72,16 +72,81 @@ fn conflicting_or_incomplete_config_remains_untouched() {
 }
 
 #[cfg(unix)]
-#[test]
-fn linked_config_is_refused_before_board_bootstrap() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+fn recording_sd(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
 
-    let dir = tempfile::tempdir().unwrap();
-    let sd = dir.path().join("sd");
-    let called = dir.path().join("sd-called");
+    let sd = dir.join("sd");
+    let called = dir.join("sd-called");
     fs::write(&sd, "#!/bin/sh\n: > \"${0%/*}/sd-called\"\nexit 1\n").unwrap();
     fs::set_permissions(&sd, fs::Permissions::from_mode(0o700)).unwrap();
 
+    (sd, called)
+}
+
+#[cfg(unix)]
+#[test]
+fn reinstall_requires_matching_endpoint_and_store_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (sd, called) = recording_sd(root);
+    let config = root.join("shantytown.toml");
+    let store = root.join("existing.db");
+    let other = root.join("other.db");
+    fs::write(&store, b"existing").unwrap();
+    fs::write(&other, b"other").unwrap();
+
+    for (left, right, target, alternative, board) in [
+        (
+            "SHANTY_SD_QUIPU",
+            "SEEDS_QUIPU_URL",
+            "https://example.invalid",
+            "https://example.invalid/other",
+            remote(),
+        ),
+        (
+            "SHANTY_SD_STORE",
+            "SEEDS_QUIPU_STORE",
+            store.to_str().unwrap(),
+            other.to_str().unwrap(),
+            Board {
+                location: Location::Store(store.clone()),
+                ..remote()
+            },
+        ),
+    ] {
+        for value in [target, alternative] {
+            let original = format!(
+                "# keep\n[env]\nSHANTY_BACKEND='seeds'\nSEEDS_GRAPH='urn:example:team'\n\
+                 SHANTY_SD_PREFIX='team'\nSEEDS_PREFIX='team'\n{left}='{target}'\n{right}='{value}'\n"
+            );
+            fs::write(&config, &original).unwrap();
+            for selected in [None, Some(&board)] {
+                let result = apply(root, selected, &sd);
+                if value == target {
+                    assert_eq!(result.unwrap(), board);
+                } else {
+                    assert_eq!(
+                        result.unwrap_err().to_string(),
+                        format!("{left} conflicts with {right}")
+                    );
+                }
+                assert_eq!(fs::read(&config).unwrap(), original.as_bytes());
+                assert_eq!(fs::read(&store).unwrap(), b"existing");
+                assert_eq!(fs::read(&other).unwrap(), b"other");
+                assert!(!root.join(".seeds").try_exists().unwrap());
+                assert!(!called.try_exists().unwrap());
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_config_is_refused_before_board_bootstrap() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (sd, called) = recording_sd(dir.path());
     let control = dir.path().join("control");
     fs::create_dir(&control).unwrap();
     let target = control.join("shantytown.toml");
