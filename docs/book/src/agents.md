@@ -76,6 +76,86 @@ registration to Shantytown and its Quipu tooling manifest. It does not launch
 or restart agents. See [registering MCP servers](installing.md#registering-mcp-servers)
 for prerequisites, selection flags, remote proxies and the policy-only mode.
 
+### Bobbin prompt context
+
+The [query-first hooks](#query-first-hooks) remind the agent to search Quipu.
+Bobbin can supply matching code **with the prompt**. Registering its MCP
+server alone gives the agent tools to call. For standalone Claude Code,
+run `bobbin hook install` and `bobbin hook status` in the indexed repository.
+Skip that installer for managed roles to avoid duplicate hooks.
+
+With Shantytown (`st`) installed and Bobbin in the plan, `tambo apply`
+registers Bobbin's hooks with `st`, which renders the role settings.
+`quickstart` and `install` also run this step. `--no-agent-hooks` skips
+only Tambo's standalone reminders. Look for `hook bundle bobbin: source tool`
+in the apply output. If `bobbin hooks bundle` cannot supply a valid Bobbin
+bundle, Tambo reports `source shipped copy` and uses its
+[fallback bundle](https://github.com/intigraph/tambo/blob/main/hook-bundles/bobbin.json).
+
+Both the fallback and Bobbin 0.39.2 run
+`bobbin hook inject-context --budget 60 || true` on `UserPromptSubmit`
+and `bobbin hook post-tool-use` after matching tools
+(`Write|Edit|Bash|Grep|Glob|Read`). Only Claude Code gets Bobbin's
+`SessionStart` hook on compaction and its `PostToolUseFailure` hook.
+
+| Managed harness | What happens to prompt context |
+|---|---|
+| Claude Code | The native `UserPromptSubmit` hook supplies Bobbin's text to the model. |
+| Codex | The native `UserPromptSubmit` hook can supply the text once hooks are enabled and trusted. |
+| AGY | The adapter maps a new prompt at `PreInvocation` to `UserPromptSubmit`. It builds `injectSteps` from JSON notes and drops plain text at this event. |
+| OpenCode | The bridge dispatches `UserPromptSubmit` at `chat.message`. Its system transform forwards JSON notes and drops plain text. |
+
+Both bridges look for `hookSpecificOutput.additionalContext` or
+`systemMessage` in JSON. Bobbin's standard prompt output is plain text.
+On those bridges, use explicit Bobbin searches even if the hook fires.
+
+### Verify configuration and delivery
+
+Run these checks from the plan directory on the managed host.
+
+```bash
+bobbin hooks bundle                    # inspect the installed tool's events
+tambo verify                           # checks the plan, including resolved bundles
+st ops hooks check --json | jq '.items[] | select(.bundle == "bobbin") |
+  {harness, role, event, configured, live, firing}'
+```
+
+1. Check the version and look for `configured: "ok"` on each expected row.
+   Tambo rejects missing bundles, version drift and misconfigured rows.
+   Without `st` it reports `NOT verified`. `tambo hooks verify` checks only
+   the standalone reminders.
+2. Check `live` separately. Tambo reports stale or unknown sessions without
+   failing verification. Relaunch a stale session and check again.
+   Even `firing: "ok"` can reflect a recent `hook_gate_skip` instead of
+   `hook_injection`. The prompt evidence covers multiple sessions.
+3. In a fresh session, ask about a distinctive indexed symbol, for example
+   “How does Tambo choose a fallback in tool_bundles::resolve?”
+   Look in the model's input for relevant snippets and a new
+   `[injection_id: inj-…]`. A successful shell exit alone proves little
+   because the command ends in `|| true`. If nothing appears, check the
+   index, the hook's `PATH` and the relevance gate. Short or repeated
+   prompts can also produce no output.
+
+### Rate an injection
+
+If Bobbin's `feedback_submit` MCP tool is available and writes are allowed,
+copy the actual ID from the injection. Rate the result `useful` if it helped,
+`noise` if irrelevant or `harmful` if misleading. Include what happened and
+a concrete improvement in `reason`. For example, the tool arguments could be
+
+```json
+{
+  "injection_id": "inj-example",
+  "rating": "noise",
+  "reason": "I asked about bundle selection but got release notes. Rank the definition of tool_bundles::resolve ahead of changelog matches."
+}
+```
+
+Submit feedback explicitly. A rating reminder does not send a rating.
+Neither Bobbin bundle above registers a `Stop` handler. Even where the
+harness delivers `Stop` to other hooks, ending a turn or running
+`tambo quickstart` does not submit Bobbin feedback.
+
 ## Agent identity and write access
 
 Agents that write to a shared Quipu store sign each write with their own key.
