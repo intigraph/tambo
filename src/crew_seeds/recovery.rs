@@ -1,8 +1,6 @@
-#![cfg(unix)]
-
 use std::{fs, os::unix::fs::PermissionsExt};
 
-use caboodle::crew_seeds::{apply, verify, Location};
+use super::{apply, verify, Location};
 
 const SD: &str = r#"#!/bin/sh
 set -eu
