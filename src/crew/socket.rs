@@ -13,7 +13,7 @@ use rustix::{
 };
 use toml_edit::{value, DocumentMut, Item, Table};
 
-use crate::model::ShantytownSetup;
+use crate::{crew_seeds, model::ShantytownSetup};
 
 const CONFIG: &str = "shantytown.toml";
 const DIRECTORY: OFlags = OFlags::DIRECTORY
@@ -186,15 +186,15 @@ fn check_config(body: &str) -> Result<()> {
 pub fn configure_socket(setup: &ShantytownSetup) -> Result<()> {
     let store = Store::open(setup)?;
     store.existing()?;
-    configure(setup, store)
+    configure(setup, store, false)
 }
 
 pub(super) fn install(setup: &ShantytownSetup) -> Result<()> {
-    configure(setup, Store::open(setup)?)
+    configure(setup, Store::open(setup)?, true)
 }
 
-fn configure(setup: &ShantytownSetup, mut store: Store) -> Result<()> {
-    let change = inspect(setup, &store)?;
+fn configure(setup: &ShantytownSetup, mut store: Store, install: bool) -> Result<()> {
+    let mut change = inspect(setup, &store)?;
     super::shantytown_version().context("socket setup requires the reviewed st release")?;
     check_config(&change.body)?;
     if store.dir.is_none() {
@@ -210,10 +210,40 @@ fn configure(setup: &ShantytownSetup, mut store: Store) -> Result<()> {
     if !same_dir(dir, Store::open(setup)?.existing()?)? {
         bail!("Shantytown store changed during setup");
     }
+    if install {
+        let mut doc = change.body.parse::<DocumentMut>()?;
+        let (_, changed, stage) =
+            crew_seeds::prepare(&setup.root, &mut doc, None, Path::new("sd"))?;
+        if changed {
+            change.body = doc.to_string();
+            change.configured = false;
+            check_config(&change.body)?;
+        }
+        if let Some(stage) = stage {
+            if !same_dir(dir, Store::open(setup)?.existing()?)?
+                || open_optional(dir, ".seeds".as_ref(), DIRECTORY)?.is_some()
+            {
+                bail!("Shantytown store or Seeds project changed during setup");
+            }
+            let staged = openat(
+                dir,
+                stage.path().file_name().unwrap(),
+                DIRECTORY,
+                Mode::empty(),
+            )?;
+            renameat(&staged, ".seeds", dir, ".seeds")?;
+            if let Err(error) = persist(setup, &store, &change) {
+                renameat(dir, ".seeds", &staged, ".seeds")
+                    .context("restore staged Seeds project")?;
+                return Err(error);
+            }
+            return verify(setup);
+        }
+    }
     if !change.configured {
         persist(setup, &store, &change)?;
     }
-    verify(setup)
+    verify_socket(setup, install)
 }
 
 fn persist(setup: &ShantytownSetup, store: &Store, change: &Change) -> Result<()> {
@@ -253,6 +283,10 @@ fn persist(setup: &ShantytownSetup, store: &Store, change: &Change) -> Result<()
 }
 
 pub(super) fn verify(setup: &ShantytownSetup) -> Result<()> {
+    verify_socket(setup, true)
+}
+
+fn verify_socket(setup: &ShantytownSetup, install: bool) -> Result<()> {
     let store = Store::open(setup)?;
     store.existing()?;
     let change = inspect(setup, &store)?;
@@ -261,6 +295,9 @@ pub(super) fn verify(setup: &ShantytownSetup) -> Result<()> {
             "missing [tmux] socket in {}; rerun apply",
             setup.root.join(CONFIG).display()
         );
+    }
+    if install {
+        crew_seeds::verify_document(&change.body.parse()?, None)?;
     }
     check_config(&change.body)?;
     println!(
