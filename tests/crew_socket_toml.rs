@@ -97,6 +97,18 @@ fn selects_socket_once_with_dotted_keys() {
     check_selection("tmux.history = 500\ntmux.mouse = true");
 }
 
+#[test]
+fn selects_root_socket_once_despite_multiline_literal_example() {
+    check_selection(
+        "example = '''
+[tmux]
+socket = 'red'
+'''
+[tmux]
+history = 500",
+    );
+}
+
 const NESTED_SOCKET: &str = "# tmux.socket = 'disabled'\n[profiles.dev]\ntmux.socket = 'green'\n";
 
 #[test]
