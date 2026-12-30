@@ -83,7 +83,10 @@ tambo quickstart
 ```
 
 This saves a reviewed retrieval plan, installs Quipu, Camayoc and Bobbin, and
-checks each tool. Success is exit 0 and `quipu: verified`, `camayoc: verified`,
+checks each tool. A new local plan also downloads Quipu’s pinned embedding
+model and tokenizer once (about 91 MB) for semantic and hybrid search.
+See [local search setup and opt-out](docs/book/src/installing.md#local-quipu-search).
+Success is exit 0 and `quipu: verified`, `camayoc: verified`,
 `bobbin: verified`. Keep `caboodle-plan.toml` and `.caboodle/` to resume.
 See the [compatibility contracts](docs/book/src/compatibility.md) for retained aliases and state paths.
 
