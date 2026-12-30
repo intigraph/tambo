@@ -85,7 +85,7 @@ impl Host {
             root: self.root().join("store"),
             socket: "blue".into(),
         });
-        plan.write(&self.root().join("caboodle-plan.toml")).unwrap();
+        plan.write(&self.root().join("plan.toml")).unwrap();
     }
 
     fn calls(&self) -> Vec<String> {
@@ -100,7 +100,7 @@ impl Host {
     fn assert_declined(&self, command: &str, reason: &str) {
         let config = self.root().join("store/shantytown.toml");
         let inode = config.metadata().unwrap().ino();
-        self.tambo(&[command])
+        self.tambo(&[command, "--plan", "plan.toml"])
             .failure()
             .stderr(contains(
                 "socket setup unsupported: present but its version is unreadable",
@@ -115,10 +115,7 @@ impl Host {
         assert_eq!(fs::read_to_string(&config).unwrap(), SETTINGS);
         assert_eq!(names(&self.root().join("store")), ["shantytown.toml"]);
         // No state, installed runtime or linked binary in the private home.
-        assert_eq!(
-            names(&self.root()),
-            ["bin", "caboodle-plan.toml", "calls", "store"]
-        );
+        assert_eq!(names(&self.root()), ["bin", "calls", "plan.toml", "store"]);
     }
 }
 
@@ -158,7 +155,7 @@ fn failed_probe_is_reported_as_a_failure_even_with_the_reviewed_version() {
 fn recognized_versions_reach_the_installers() {
     for probe in ["echo 'st 0.4.0'", "echo 'st 0.3.9'"] {
         let host = Host::new(probe);
-        host.tambo(&["apply"])
+        host.tambo(&["apply", "--plan", "plan.toml"])
             .failure()
             .stderr(contains("tool(s) failed to apply"));
         let calls = host.calls();
