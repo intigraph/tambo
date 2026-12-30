@@ -1252,6 +1252,12 @@
       },
       "reason": "Explicit compatibility: retained Rust import ABI."
     },
+    "tests/crew_version_probe.rs": {
+      "lines": {
+        "9eb23f06751638f4b749204e7faee2ec842affca6d467de6350a21354ccd046e": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
+    },
     "tests/endpoint_trust_cli.rs": {
       "lines": {
         "2f08cd82e75208c1bf6ac4c08a51819c747690a7e8baf08a509087981715b333": 1,
