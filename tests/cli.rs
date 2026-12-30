@@ -5391,12 +5391,23 @@ echo demo
         .assert()
         .success()
         .stdout(predicate::str::contains("tmux sessions visible"));
-    assert!(fs::read_to_string(&path).unwrap().starts_with(original));
-    let board = caboodle::crew_seeds::verify(&store, None).unwrap();
-    assert_eq!(
-        board.location,
-        caboodle::crew_seeds::Location::Store(store.join(".seeds/seeds.db"))
-    );
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.starts_with(original));
+    let config: toml::Value = toml::from_str(&saved).unwrap();
+    let env = config["env"].as_table().unwrap();
+    let database = store.join(".seeds/seeds.db");
+    for (key, expected) in [
+        ("SHANTY_BACKEND", "seeds"),
+        ("SEEDS_GRAPH", "urn:test:crew"),
+        ("SHANTY_SD_PREFIX", "crew"),
+        ("SEEDS_PREFIX", "crew"),
+        ("SHANTY_SD_STORE", database.to_str().unwrap()),
+        ("SEEDS_QUIPU_STORE", database.to_str().unwrap()),
+    ] {
+        assert_eq!(env[key].as_str(), Some(expected), "{key}");
+    }
+    assert!(!env.contains_key("SHANTY_SD_QUIPU"));
+    assert!(!env.contains_key("SEEDS_QUIPU_URL"));
     let meta = path.metadata().unwrap();
     assert_eq!(meta.mode() & 0o777, 0o640);
     let recover = |socket: &str| {
