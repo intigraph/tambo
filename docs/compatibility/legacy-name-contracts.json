@@ -1240,6 +1240,12 @@
       },
       "reason": "Explicit compatibility: retained Rust import ABI, persisted state/configuration/environment keys, old executable and version/refusal probes; current product prose is renamed."
     },
+    "tests/crew_socket_environment.rs": {
+      "lines": {
+        "9a6ac79448f06abc1983354d7a2c803c6cedf99d4b93bc00ffdb9eaabc62ea56": 1
+      },
+      "reason": "Import the existing Rust library to inspect the validator's parent environment in an isolated test process."
+    },
     "tests/endpoint_trust_cli.rs": {
       "lines": {
         "2f08cd82e75208c1bf6ac4c08a51819c747690a7e8baf08a509087981715b333": 1,
