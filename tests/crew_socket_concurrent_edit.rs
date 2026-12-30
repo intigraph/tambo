@@ -5,17 +5,29 @@ use std::{fs, os::unix::fs::PermissionsExt};
 use assert_cmd::Command;
 use predicates::str::contains;
 
+const ORIGINAL: &str = "# local preferences\n";
+
+enum Change {
+    Append,
+    TightenPermissions,
+}
+
 #[test]
 fn refuses_concurrent_edit_and_retries_with_updated_config() {
-    check_concurrent_write(Some("# local preferences\n"));
+    check_concurrent_change(Some(ORIGINAL), Change::Append);
 }
 
 #[test]
 fn refuses_concurrent_creation_and_retries_with_new_config() {
-    check_concurrent_write(None);
+    check_concurrent_change(None, Change::Append);
 }
 
-fn check_concurrent_write(original: Option<&str>) {
+#[test]
+fn refuses_concurrent_chmod_and_retries_with_tighter_permissions() {
+    check_concurrent_change(Some(ORIGINAL), Change::TightenPermissions);
+}
+
+fn check_concurrent_change(original: Option<&str>, change: Change) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let store = root.join("store");
@@ -28,7 +40,7 @@ fn check_concurrent_write(original: Option<&str>) {
     }
 
     // Validation runs synchronously after inspection and before persistence.
-    // Write to the real store while st is checking the scratch proposal.
+    // Modify the real store while st is checking the scratch proposal.
     for (name, script) in [
         (
             "st",
@@ -36,7 +48,9 @@ fn check_concurrent_write(original: Option<&str>) {
 test "$1" = --root
 test "$3 $4 $5 $6" = "--registry files roles --check"
 test -f "$2/shantytown.toml"
-if [ -n "$EDIT" ]; then
+if [ -n "$TIGHTEN" ]; then
+    command -p chmod 0600 store/shantytown.toml
+elif [ -n "$EDIT" ]; then
     umask 027
     printf '%s' "$EDIT" >> store/shantytown.toml
 fi"#,
@@ -58,26 +72,39 @@ fi"#,
         .env("HOME", &root)
         .env("TMPDIR", &root)
         .env("PATH", &root)
-        .env("EDIT", edit)
         .args(["crew-socket", "--shanty-root"])
         .arg(&store)
         .args(["--tmux-socket", "blue"]);
 
+    let mut competing = original.unwrap_or_default().to_owned();
+    let expected_mode = match change {
+        Change::Append => {
+            cmd.env("EDIT", edit);
+            competing.push_str(edit);
+            0o640
+        }
+        Change::TightenPermissions => {
+            cmd.env("TIGHTEN", "1");
+            0o600
+        }
+    };
     let assert_clean = || {
         assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
         assert_eq!(
             config.metadata().unwrap().permissions().mode() & 0o777,
-            0o640
+            expected_mode
         );
     };
     cmd.assert()
         .failure()
         .stderr(contains("Shantytown configuration changed during setup"));
-    let competing = format!("{}{edit}", original.unwrap_or_default());
     assert_eq!(fs::read(&config).unwrap(), competing.as_bytes());
     assert_clean();
 
-    cmd.env_remove("EDIT").assert().success();
+    cmd.env_remove("EDIT")
+        .env_remove("TIGHTEN")
+        .assert()
+        .success();
     assert_clean();
     let saved = fs::read_to_string(config).unwrap();
     assert!(saved.contains(&competing));
