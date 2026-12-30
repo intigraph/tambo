@@ -1,7 +1,7 @@
 //! A malformed alias must stop selection even when its pair is valid.
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
-use super::{apply, tests::recording_sd, verify, Board, Location, PREFIX, STORE, URL};
+use super::{apply, recovery::recording_sd, verify, Board, Location, PREFIX, STORE, URL};
 
 const MALFORMED: [&str; 5] = ["''", "\" \\t\"", "7", "false", "['team']"];
 
@@ -24,7 +24,7 @@ fn check_repair(
 ) {
     let case = format!("{invalid_key}={malformed}, explicit={explicit}");
     let dir = tempfile::tempdir().unwrap();
-    let (sd, called) = recording_sd(dir.path());
+    let (sd, called) = recording_sd(dir.path(), "ok");
     let root = dir.path().join("crew");
     fs::create_dir(&root).unwrap();
     let config = root.join("shantytown.toml");
