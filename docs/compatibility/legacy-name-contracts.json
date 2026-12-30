@@ -1252,6 +1252,12 @@
       },
       "reason": "Explicit compatibility: retained Rust import ABI."
     },
+    "tests/crew_socket_resume.rs": {
+      "lines": {
+        "ac13bd4c125371e0ae39ce478e2bb2b07c51fa712dec96846850122e228aefaa": 1
+      },
+      "reason": "Explicit compatibility: persisted default guided-session path."
+    },
     "tests/crew_version_probe.rs": {
       "lines": {
         "9eb23f06751638f4b749204e7faee2ec842affca6d467de6350a21354ccd046e": 1
