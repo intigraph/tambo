@@ -115,3 +115,47 @@ fn refuses_conflicting_sockets_and_non_tables_without_writing() {
         });
     }
 }
+
+fn check_parse_refusal_and_retry(tmux: &str) {
+    let preferences = "[startup]\nmode = 'lite'\n";
+    let original = format!("{preferences}{tmux}\nhistory = 500\n");
+    let (temp, mut cmd) = fixture(&original);
+    let store = temp.path().join("store");
+    let path = store.join("shantytown.toml");
+    let entries = |dir: &Path| {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = (entries(temp.path()), entries(&store));
+
+    assert_unchanged(&path, &original, || {
+        cmd.assert()
+            .failure()
+            .stderr(contains("invalid Shantytown TOML"));
+    });
+    assert_eq!((entries(temp.path()), entries(&store)), before);
+
+    // Fix the table by hand and leave socket selection to the retry.
+    fs::write(&path, format!("{preferences}[tmux]\nhistory = 500\n")).unwrap();
+    cmd.assert()
+        .success()
+        .stdout(contains("tmux sessions visible"));
+    let saved: toml::Table = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["tmux"]["socket"].as_str(), Some("blue"));
+    assert_eq!(saved["tmux"]["history"].as_integer(), Some(500));
+    assert_eq!(saved["startup"]["mode"].as_str(), Some("lite"));
+    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o640);
+    assert_eq!((entries(temp.path()), entries(&store)), before);
+}
+
+#[test]
+fn refuses_truncated_table_until_corrected() {
+    check_parse_refusal_and_retry("[tmux");
+}
+
+#[test]
+fn refuses_duplicate_socket_keys_until_corrected() {
+    check_parse_refusal_and_retry("[tmux]\nsocket = 'blue'\nsocket = 'blue'");
+}
