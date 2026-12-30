@@ -222,6 +222,45 @@ A conflicting or explicitly empty socket in `[tmux]` or
 resolve the discrepancy before retrying. The recovery command leaves agents
 and sessions running and does not update saved plans.
 
+### When socket setup refuses to write
+
+Pause other writers to the store, including editor autosaves. Confirm
+`$store` is the intended directory. Inspect the file named in the error
+(use `"$store/settings/tmux-socket"` for the legacy setting).
+
+```sh
+ls -li "$store/shantytown.toml"
+```
+
+#### `unsafe owner, permissions or hard links`
+
+Check the owner, mode and link count (the number after the mode).
+A count above one means names share one file. Editing through
+any name changes the file for everyone. Identify
+the other names and who uses them before proceeding. Keep them intact
+and save an independent backup in a private directory. Have the store
+owner put the reviewed settings at the expected path as a separate
+regular file with one link. Check that the user running Tambo owns it,
+that no special mode bits are set and that neither group nor others can
+write to it. These checks apply even with one link. Never relax permissions
+to get past the check.
+
+#### `Shantytown configuration changed during setup`
+
+Tambo stopped before replacing the file. The store may have moved, or another
+writer may have created or edited `shantytown.toml` or changed its
+permissions. Save the current file and your proposed edits under separate
+private names. Tambo does not keep its temporary draft. Compare both
+copies locally, check their modes and reconcile the intended socket with
+the other writer's changes. Keep unrelated settings and any tighter
+permissions.
+
+#### Retry after review
+
+Once the store is stable and the settings agree, retry the same
+`tambo crew-socket` command above for socket-only repair, or rerun the
+original setup for the full install. Verify from a fresh shell below.
+
 ### Verify from a fresh shell
 
 Open a shell outside tmux without board or socket overrides. Set the store
