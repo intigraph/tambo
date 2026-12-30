@@ -288,8 +288,23 @@ fn shantytown_installed() -> Observed {
         return Observed::Absent;
     }
     match checked("st", ["--version"], None) {
-        Ok(output) => Observed::Version(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        Ok(output) => reported_version(&String::from_utf8_lossy(&output.stdout)),
         Err(error) => Observed::Unreadable(format!("{error:#}")),
+    }
+}
+
+/// A zero exit proves nothing by itself. The version comparison ignores the
+/// program name, so output that does not name st must never reach it: another
+/// program's lower number would read as an old st to replace.
+fn reported_version(stdout: &str) -> Observed {
+    let reported = stdout.trim();
+    match reported.split_whitespace().next() {
+        Some("st") => Observed::Version(reported.to_owned()),
+        Some(_) => Observed::Unreadable(format!(
+            "st --version succeeded with unrelated output {:?}",
+            reported.lines().next().unwrap_or_default()
+        )),
+        None => Observed::Unreadable("st --version succeeded with empty output".into()),
     }
 }
 
@@ -518,7 +533,7 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, label: &str) -> Result<T
 
 #[cfg(test)]
 mod convergence_tests {
-    use super::{shantytown_convergence, Convergence, Observed};
+    use super::{reported_version, shantytown_convergence, Convergence, Observed};
 
     #[test]
     fn shantytown_never_converges_downward_or_on_a_guess() {
@@ -538,6 +553,26 @@ mod convergence_tests {
                 shantytown_convergence(&v(ahead_or_unknown)),
                 Convergence::Decline,
                 "{ahead_or_unknown}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_output_naming_st_is_a_version() {
+        for (stdout, expected) in [
+            ("st 0.4.0\n", Convergence::Current),
+            ("st 0.3.9\n", Convergence::Install),
+            ("", Convergence::Decline),
+            ("\n", Convergence::Decline),
+            ("other 0.3.9\n", Convergence::Decline),
+            ("0.3.9 0.3.9\n", Convergence::Decline),
+        ] {
+            let observed = reported_version(stdout);
+            assert_eq!(shantytown_convergence(&observed), expected, "{stdout:?}");
+            assert_eq!(
+                matches!(observed, Observed::Version(_)),
+                stdout.starts_with("st "),
+                "{stdout:?}"
             );
         }
     }
