@@ -72,6 +72,7 @@ impl Board {
                     .unwrap_or_default();
                 ensure!(
                     !host.is_empty()
+                        && !host.starts_with(':')
                         && !url.contains(['@', '?', '#', '\\'])
                         && !url.contains(char::is_whitespace)
                         && !url.contains(char::is_control),
