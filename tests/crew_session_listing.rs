@@ -88,8 +88,11 @@ fn healthy_listing_reports_visible_sessions() {
 }
 
 #[test]
-fn empty_listing_leaves_readiness_unverified() {
-    check_status(Some("exit 0"), UNVERIFIED);
+fn successful_empty_listing_reports_no_sessions() {
+    check_status(
+        Some("exit 0"),
+        "shantytown: session readiness unverified; tmux listed no sessions on socket blue",
+    );
 }
 
 #[test]
