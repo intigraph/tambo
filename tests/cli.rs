@@ -5794,7 +5794,7 @@ esac
 "#,
     );
     command(home, &bin)
-        .args(["plan", "--profile", "retrieval"])
+        .args(["plan", "--profile", "everything"])
         .assert()
         .success();
     let archive = p("desire-path_@DP@_linux_amd64.tar.gz");
