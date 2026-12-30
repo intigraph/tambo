@@ -25,10 +25,14 @@ case "$1" in
         echo complete > "$4" ;;
     info)
         test "$(cat .seeds/seeds.db)" = complete
-        if [ "$mode" = wrong-graph ]; then
-            graph=urn:example:other
-        fi
-        printf '{"graph":"%s","database_path":"%s/.seeds/seeds.db","config":{"issue_prefix":"crew"},"issue_count":0}' "$graph" "$HOME" ;;
+        database_path="$HOME/.seeds/seeds.db"
+        issue_count=0
+        case "$mode" in
+            wrong-graph) graph=urn:example:other ;;
+            wrong-path) database_path="$HOME/.seeds/other.db" ;;
+            nonempty) issue_count=1 ;;
+        esac
+        printf '{"graph":"%s","database_path":"%s","config":{"issue_prefix":"crew"},"issue_count":%s}' "$graph" "$database_path" "$issue_count" ;;
     *) exit 1 ;;
 esac
 "#;
@@ -42,6 +46,9 @@ fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     let original = b"# Keep formatting\n[env]\nCUSTOM  = 'original'\n";
     fs::write(&config, original).unwrap();
 
+    let sentinel = root.join("unrelated.txt");
+    fs::write(&sentinel, b"keep me").unwrap();
+
     let sd = dir.path().join("sd");
     let mode = sd.with_extension("mode");
     let calls = sd.with_extension("calls");
@@ -53,8 +60,8 @@ fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     assert!(error.to_string().contains(expected_error), "{error:#}");
     assert_eq!(fs::read_to_string(&calls).unwrap(), failed_calls);
     assert_eq!(fs::read(&config).unwrap(), original);
-    // Only the original config may remain, including when import wrote a partial store.
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    assert_eq!(fs::read(&sentinel).unwrap(), b"keep me");
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
 
     fs::write(&mode, "ok\n").unwrap();
     let board = apply(&root, None, &sd).unwrap();
@@ -63,7 +70,8 @@ fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     assert_eq!(board.graph, "urn:example:board");
     assert_eq!(fs::read_to_string(&store).unwrap(), "complete\n");
     assert_eq!(verify(&root, None).unwrap(), board);
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+    assert_eq!(fs::read(&sentinel).unwrap(), b"keep me");
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
 
     let installed = fs::read(&config).unwrap();
     assert_eq!(apply(&root, None, &sd).unwrap(), board);
@@ -83,11 +91,25 @@ fn failed_import_discards_partial_store_and_allows_retry() {
     );
 }
 
-#[test]
-fn mismatched_info_graph_discards_imported_board_and_allows_retry() {
+fn check_info_recovery(fault: &str) {
     check_recovery(
-        "wrong-graph",
+        fault,
         "sd did not resolve the new empty project",
         "init\nexport\nimport\ninfo\n",
     );
+}
+
+#[test]
+fn mismatched_info_graph_discards_imported_board_and_allows_retry() {
+    check_info_recovery("wrong-graph");
+}
+
+#[test]
+fn unexpected_database_path_discards_imported_board_and_allows_retry() {
+    check_info_recovery("wrong-path");
+}
+
+#[test]
+fn nonzero_issue_count_discards_imported_board_and_allows_retry() {
+    check_info_recovery("nonempty");
 }
