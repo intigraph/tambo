@@ -28,6 +28,7 @@ case "$1" in
         database_path="$HOME/.seeds/seeds.db"
         issue_count=0
         case "$mode" in
+            truncated-info) printf '{"graph":"%s"' "$graph"; exit 0 ;;
             wrong-graph) graph=urn:example:other ;;
             wrong-path) database_path="$HOME/.seeds/other.db" ;;
             nonempty) issue_count=1 ;;
@@ -88,6 +89,15 @@ fn failed_import_discards_partial_store_and_allows_retry() {
         "fail-import",
         "sd import failed: interrupted import",
         "init\nexport\nimport\n",
+    );
+}
+
+#[test]
+fn truncated_info_discards_imported_board_and_allows_retry() {
+    check_recovery(
+        "truncated-info",
+        "EOF while parsing an object",
+        "init\nexport\nimport\ninfo\n",
     );
 }
 
