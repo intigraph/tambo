@@ -5583,14 +5583,160 @@ fi
         .contains("socket = \"demo\""));
 }
 
+fn link_crew_utilities(bin: &Path) {
+    for tool in [
+        "awk", "sed", "grep", "cat", "touch", "mkdir", "dirname", "head", "cut", "tr", "cp", "rm",
+        "wc", "tail", "basename", "sort", "chmod", "date", "env", "sh", "sleep", "printf", "ln",
+        "mv", "uname", "find", "xargs",
+    ] {
+        if !bin.join(tool).exists() {
+            std::os::unix::fs::symlink(format!("/usr/bin/{tool}"), bin.join(tool)).unwrap();
+        }
+    }
+}
+
+fn plan_socket_and_seeds(root: &Path, bin: &Path, store: &Path) {
+    command(root, bin)
+        .env("PATH", bin)
+        .args([
+            "plan",
+            "--profile",
+            "crew",
+            "--crew",
+            "shantytown",
+            "--shanty-root",
+        ])
+        .arg(store)
+        .args(["--tmux-socket", "demo-pool"])
+        .assert()
+        .success();
+}
+
 #[test]
-#[ignore = "requires offline TAMBO_TEST_ST (reviewed) and TAMBO_TEST_READER (Seeds-capable)"]
+fn crew_combined_socket_and_seeds_refuses_newer_installer() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let bin = root.join("bin");
+    let store = root.join("store");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+echo "$*" >> "$HOME/calls"
+test "$1" = --version
+echo 'st 0.68.0'
+"#,
+    );
+    plan_socket_and_seeds(root, &bin, &store);
+    command(root, &bin)
+        .env("PATH", &bin)
+        .args(["apply", "--skip-install"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("socket setup unsupported: ahead of reviewed pin; downgrade refused (installed: st 0.68.0); reviewed: st 0.4.0"));
+    assert_eq!(
+        fs::read_to_string(root.join("calls")).unwrap(),
+        "--version\n"
+    );
+    assert!(!store.exists());
+}
+
+#[test]
+fn crew_combined_socket_and_seeds_fresh_and_restart() {
+    exercise_managed_store(None);
+}
+
+#[test]
+#[ignore = "requires offline TAMBO_TEST_READER (Seeds-capable)"]
+fn crew_combined_socket_and_seeds_modern_reader() {
+    let reader = std::path::PathBuf::from(std::env::var_os("TAMBO_TEST_READER").unwrap());
+    assert!(reader.is_absolute());
+    exercise_managed_store(Some(&reader));
+}
+
+// Only the reviewed installer is on PATH. A newer reader consumes the
+// resulting store independently and never supplies the installer's version.
+fn exercise_managed_store(reader: Option<&Path>) {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let bin = root.join("bin");
+    let store = root.join("store");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root, &bin);
+    link_crew_utilities(&bin);
+    fs::rename(bin.join("st"), bin.join("st-hooks")).unwrap();
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "$1" != --root ]; then exec st-hooks "$@"; fi
+test "$3 $4 $5 $6" = "--registry files roles --check"
+grep -q 'socket = "demo-pool"' "$2/shantytown.toml"
+"#,
+    );
+    fake_tool(
+        &bin,
+        "tmux",
+        r#"
+test "$1 $2 $3" = "-L demo-pool list-sessions"
+echo demo
+"#,
+    );
+    plan_socket_and_seeds(root, &bin, &store);
+    let apply = || {
+        let mut cmd = command(root, &bin);
+        cmd.env("PATH", &bin).args(["apply", "--skip-install"]);
+        cmd.assert()
+    };
+    let config = store.join("shantytown.toml");
+    let database = store.join(".seeds/seeds.db");
+    let mut saved = None;
+    for _ in 0..2 {
+        apply()
+            .success()
+            .stdout(predicate::str::contains("tmux sessions visible"));
+        let body = fs::read_to_string(&config).unwrap();
+        let doc: toml::Value = toml::from_str(&body).unwrap();
+        assert_eq!(doc["tmux"]["socket"].as_str(), Some("demo-pool"));
+        assert_eq!(doc["env"]["SHANTY_BACKEND"].as_str(), Some("seeds"));
+        assert_eq!(doc["env"]["SHANTY_SD_STORE"].as_str(), database.to_str());
+        assert!(database.is_file());
+        assert_eq!(saved.get_or_insert(body.clone()), &body);
+        assert!(!store.join("items").exists());
+    }
+    assert!(bin.join("st-registered.log").is_file());
+    fs::remove_file(bin.join("sd")).unwrap();
+    apply()
+        .failure()
+        .stderr(predicate::str::contains("seeds: FAILED"));
+    assert_eq!(fs::read_to_string(config).unwrap(), saved.unwrap());
+    if let Some(reader) = reader {
+        Command::new(reader)
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", &bin)
+            .current_dir(root)
+            .arg("--root")
+            .arg(&store)
+            .args(["task", "probe"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("seeds backend"))
+            .stderr(predicate::str::contains("sd where"))
+            .stderr(predicate::str::contains(database.to_str().unwrap()))
+            .stderr(predicate::str::contains("No such file or directory: 'sd'"));
+    }
+    assert!(!store.join("items").exists());
+}
+
+#[test]
+#[ignore = "requires offline TAMBO_TEST_ST (reviewed)"]
 fn crew_combined_socket_and_seeds() {
     use std::os::unix::fs::MetadataExt;
     let st = std::path::PathBuf::from(std::env::var_os("TAMBO_TEST_ST").unwrap());
     assert!(st.is_absolute());
-    let reader = std::path::PathBuf::from(std::env::var_os("TAMBO_TEST_READER").unwrap());
-    assert!(reader.is_absolute());
     for (scenario, settings) in [
         ("pin", ""),
         ("fresh", ""),
@@ -5628,15 +5774,7 @@ case "$3" in
 esac
 "#,
         );
-        for tool in [
-            "awk", "sed", "grep", "cat", "touch", "mkdir", "dirname", "head", "cut", "tr", "cp",
-            "rm", "wc", "tail", "basename", "sort", "chmod", "date", "env", "sh", "sleep",
-            "printf", "ln", "mv", "uname", "find", "xargs",
-        ] {
-            if !bin.join(tool).exists() {
-                std::os::unix::fs::symlink(format!("/usr/bin/{tool}"), bin.join(tool)).unwrap();
-            }
-        }
+        link_crew_utilities(&bin);
         if scenario == "missing" {
             fs::remove_file(bin.join("sd")).unwrap();
         }
@@ -5653,19 +5791,7 @@ esac
             cmd.env("PATH", &bin);
             cmd
         };
-        run()
-            .args([
-                "plan",
-                "--profile",
-                "crew",
-                "--crew",
-                "shantytown",
-                "--shanty-root",
-            ])
-            .arg(&store)
-            .args(["--tmux-socket", "demo-pool"])
-            .assert()
-            .success();
+        plan_socket_and_seeds(root, &bin, &store);
         let apply = || run().args(["apply", "--skip-install"]).output().unwrap();
         if scenario != "pin" {
             fs::write(root.join("mock-hooks"), "").unwrap();
@@ -5736,26 +5862,15 @@ esac
             2
         );
         fs::remove_file(bin.join("sd")).unwrap();
-        // The reviewed release rejects Seeds altogether. Only a reader
-        // reaching sd against this store proves the selected backend.
-        for cli in [&st, &reader] {
-            let task = fresh(cli)
-                .arg("--root")
-                .arg(&store)
-                .args(["task", "probe"])
-                .output()
-                .unwrap();
-            let error = String::from_utf8_lossy(&task.stderr);
-            eprintln!("{scenario} task={} {error}", task.status);
-            assert!(!task.status.success());
-            assert!(!store.join("items").exists());
-            if cli == &reader {
-                assert!(error.contains("seeds backend") && error.contains("sd where"));
-                assert!(error.contains(store.join(".seeds/seeds.db").to_str().unwrap()));
-                assert!(error.contains("No such file or directory: 'sd'"));
-            } else {
-                assert!(error.contains("SHANTY_BACKEND='seeds' is not a backend"));
-            }
-        }
+        fresh(&st)
+            .arg("--root")
+            .arg(&store)
+            .args(["task", "probe"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(
+                "SHANTY_BACKEND='seeds' is not a backend",
+            ));
+        assert!(!store.join("items").exists());
     }
 }
