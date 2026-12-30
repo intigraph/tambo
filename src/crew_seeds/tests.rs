@@ -14,20 +14,53 @@ fn remote_merges_only_missing_keys_and_preserves_other_settings() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let config = root.join("shantytown.toml");
-    fs::write(
-        &config,
-        "# keep\n[env]\nOTHER = 'x'\nSHANTY_SD_PREFIX = 'team'\n",
-    )
-    .unwrap();
-    let sd = Path::new("/unused");
-    apply(root, Some(&remote()), sd).unwrap();
+    let existing = r#"# keep
+[env]
+OTHER = 'x'
+"SHANTY_SD_PREFIX" = 'team' # keep prefix
+'SEEDS_QUIPU_URL' = 'https://example.invalid' # keep endpoint
+"#;
+    let unrelated = r#"
+[other] # independent settings
+SHANTY_SD_PREFIX = 'other'
+SEEDS_QUIPU_URL = 'https://other.invalid'
+SHANTY_SD_QUIPU = 'https://other.invalid'
+SEEDS_GRAPH = 'urn:example:other'
+"#;
+    fs::write(&config, format!("{existing}{unrelated}")).unwrap();
+    let sd = root.join("missing-sd");
+    assert_eq!(apply(root, Some(&remote()), &sd).unwrap(), remote());
     let first = fs::read_to_string(&config).unwrap();
-    assert!(first.starts_with("# keep\n[env]\nOTHER = 'x'"));
-    assert!(!first.contains("STORE"));
-    assert!(first.contains("SEEDS_QUIPU_URL"));
-    assert!(first.contains("SHANTY_SD_QUIPU"));
-    assert_eq!(apply(root, None, sd).unwrap(), remote());
-    assert_eq!(fs::read_to_string(config).unwrap(), first);
+    assert!(first.starts_with(existing));
+    assert!(first.ends_with(unrelated));
+    let doc: toml::Table = first.parse().unwrap();
+    let env = doc["env"].as_table().unwrap();
+    for (key, expected) in [
+        ("OTHER", "x"),
+        ("SHANTY_BACKEND", "seeds"),
+        ("SHANTY_SD_PREFIX", "team"),
+        ("SEEDS_PREFIX", "team"),
+        ("SEEDS_GRAPH", "urn:example:team"),
+        ("SHANTY_SD_QUIPU", "https://example.invalid"),
+        ("SEEDS_QUIPU_URL", "https://example.invalid"),
+    ] {
+        assert_eq!(env[key].as_str(), Some(expected), "{key}");
+    }
+    assert!(!env.contains_key("SHANTY_SD_STORE"));
+    assert!(!env.contains_key("SEEDS_QUIPU_STORE"));
+    assert_eq!(apply(root, None, &sd).unwrap(), remote());
+    assert_eq!(fs::read(&config).unwrap(), first.as_bytes());
+
+    let conflict = first.replace(
+        "'SEEDS_QUIPU_URL' = 'https://example.invalid'",
+        "'SEEDS_QUIPU_URL' = 'https://other.invalid'",
+    );
+    fs::write(&config, &conflict).unwrap();
+    let error = apply(root, Some(&remote()), &sd).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("SHANTY_SD_QUIPU conflicts with SEEDS_QUIPU_URL"));
+    assert_eq!(fs::read(config).unwrap(), conflict.as_bytes());
     assert!(!root.join(".seeds").exists());
 }
 
