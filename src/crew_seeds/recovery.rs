@@ -1,4 +1,8 @@
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
 
 use super::{apply, verify, Location};
 
@@ -38,6 +42,17 @@ case "$1" in
 esac
 "#;
 
+pub(super) fn recording_sd(dir: &Path, fault: &str) -> (PathBuf, PathBuf) {
+    let sd = dir.join("sd");
+    let mode = sd.with_extension("mode");
+    let calls = sd.with_extension("calls");
+    fs::write(&sd, SD).unwrap();
+    fs::set_permissions(&sd, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&mode, format!("{fault}\n")).unwrap();
+
+    (sd, calls)
+}
+
 fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("crew");
@@ -50,13 +65,7 @@ fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     let sentinel = root.join("unrelated.txt");
     fs::write(&sentinel, b"keep me").unwrap();
 
-    let sd = dir.path().join("sd");
-    let mode = sd.with_extension("mode");
-    let calls = sd.with_extension("calls");
-    fs::write(&sd, SD).unwrap();
-    fs::set_permissions(&sd, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(&mode, format!("{fault}\n")).unwrap();
-
+    let (sd, calls) = recording_sd(dir.path(), fault);
     let error = apply(&root, None, &sd).unwrap_err();
     assert!(error.to_string().contains(expected_error), "{error:#}");
     assert_eq!(fs::read_to_string(&calls).unwrap(), failed_calls);
@@ -64,7 +73,7 @@ fn check_recovery(fault: &str, expected_error: &str, failed_calls: &str) {
     assert_eq!(fs::read(&sentinel).unwrap(), b"keep me");
     assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
 
-    fs::write(&mode, "ok\n").unwrap();
+    fs::write(sd.with_extension("mode"), "ok\n").unwrap();
     let board = apply(&root, None, &sd).unwrap();
     let store = root.join(".seeds/seeds.db");
     assert_eq!(board.location, Location::Store(store.clone()));
