@@ -35,6 +35,17 @@ fn resolve(
     }
 }
 
+/// The file the selected credential comes from; None for an environment value.
+pub(crate) fn file() -> Option<std::path::PathBuf> {
+    if env::var("QUIPU_AUTH_TOKEN").is_ok_and(|value| !value.trim().is_empty()) {
+        return None;
+    }
+    env::var_os("QUIPU_AUTH_TOKEN_FILE")
+        .filter(|path| !path.is_empty())
+        .map(Into::into)
+        .or_else(|| Some(Path::new(&env::var_os("HOME")?).join(".config/quipu/token")))
+}
+
 /// Name the selected source without ever rendering its credential value.
 pub(crate) fn source() -> String {
     if env::var("QUIPU_AUTH_TOKEN").is_ok_and(|value| !value.trim().is_empty()) {

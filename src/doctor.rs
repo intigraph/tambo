@@ -44,7 +44,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(level: Level, subject: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(level: Level, subject: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             level,
             subject: subject.into(),
@@ -419,6 +419,14 @@ fn check_graph(server: &str) -> Vec<Finding> {
             false
         }
     };
+    if let Some(home) = env::var_os("HOME") {
+        // An unreadable token file is already a failure above.
+        findings.extend(crate::quipu_request::findings(
+            Path::new(&home),
+            crate::quipu_auth::token().ok().flatten().as_deref(),
+            crate::quipu_auth::file().as_deref(),
+        ));
+    }
     if !reachable {
         return findings;
     }

@@ -87,22 +87,89 @@ or running server. Only explicit `QUIPU_SERVER` or `quipu_mcp` configuration
 selects authenticated remote verification. To return to local mode, unset the
 environment variable and deliberately remove any remote MCP plan configuration.
 
+A remote server accepts two kinds of bearer. The shared bearer is one secret that
+every client holds. A named credential belongs to one host and can be revoked
+alone. Prefer a named credential.
 
-Obtain an accepted credential from the target server administrator through your
-approved secret distribution channel. The administrator activates the shared
-bearer or registers an issued named credential before distributing it. Locally
-installing a random token does not grant access.
+### Request a credential for this host
 
 ```sh
-install -d -m 700 "$HOME/.config/quipu" && install -m 400 /secure/issued-token "$HOME/.config/quipu/token"
-tambo provision-quipu-token --from /secure/issued-token --server https://your-quipu-server.example
+tambo request-quipu-credential --principal https://example.org/crew/my-host > registration.json
+```
+
+The command creates a random 256-bit token on this host. It does not contact the
+server and does not touch an installed credential. Standard output is one JSON
+object with four fields and nothing else:
+
+| Field | Meaning |
+|---|---|
+| `credential_id` | Unique non-secret name. Set it with `--credential-id`, or let Tambo derive it from the principal and token hash. |
+| `principal` | The absolute IRI you passed. It must name an identity the server's operator already knows. |
+| `audience` | Always `quipu`. |
+| `token_sha256` | SHA-256 of the token. The token cannot be recovered from it. |
+
+The token stays in `~/.config/quipu/requests/<credential_id>.token` (mode `0400`,
+directory `0700`). Send only the JSON to the server administrator. If you lose
+the output, run the same command again: it prints the pending request and creates
+no second token.
+
+The administrator confirms the principal and adds the object to the `credentials`
+array of the file that `[quipu.server].crew_credentials_file` names, keeping every
+other entry and `auth_token`. They validate the complete file, install it
+atomically and restart the server. Until then the server rejects the token.
+
+Then prove and install it:
+
+```sh
+tambo provision-quipu-token --from ~/.config/quipu/requests/<credential_id>.token --server https://your-quipu-server.example
 tambo doctor
 ```
 
-`provision-quipu-token` proves the issued file against the authenticated server
-before installing it. It refuses to replace a differing existing credential;
-rotation remains a separate decision. It creates the canonical file with mode
-`0400` and its parent with mode `0700`. No token is printed or stored in a plan.
+`provision-quipu-token` first checks that the server refuses an unauthenticated
+read and accepts this token. Only then does it write `~/.config/quipu/token` (mode
+`0400`, parent `0700`) and remove the pending copy. No token is printed or stored
+in a plan. It also installs a token file that an administrator issued to you
+through an approved secret channel.
+
+### Move from the shared bearer to a named credential
+
+Both credentials work during the move, so there is no gap:
+
+1. Run `request-quipu-credential` and have the entry registered, as above. The
+   shared bearer stays installed and in use.
+2. Run `provision-quipu-token` with `--replace`. Without that flag it refuses to
+   replace a different credential. If the proof or any later step fails, the
+   installed credential is unchanged. Otherwise one atomic rename switches it, and
+   the old one is kept as `~/.config/quipu/token.previous` (mode `0400`).
+3. Run `tambo doctor`. It must report the credential as accepted and as `NAMED`
+   with your credential ID. If it names an environment variable or another file as
+   the source, that override still wins; change or remove it.
+4. Remove `~/.config/quipu/token.previous` once clients work. A later `--replace`
+   refuses to run while that file holds a third credential.
+
+To roll back before step 4, install the kept credential. This proves it again and
+swaps the two files:
+
+```sh
+tambo provision-quipu-token --from ~/.config/quipu/token.previous --server https://your-quipu-server.example --replace
+```
+
+After step 4, ask the administrator for the shared bearer again. Use the same
+steps to replace one named credential with another; pass a new `--credential-id`
+if a request for that principal is still pending. To revoke a host, the
+administrator removes its entry and restarts the server. Deleting the token on
+the host does not revoke it.
+
+### What doctor reports
+
+Doctor compares the credential in use with the request records on this host. It
+prints `NAMED credential <id>` with its age, or `NOT created on this host` with the
+age of the token file. The server does not tell a client which kind it holds, so
+the second case is the shared bearer or a credential an administrator issued.
+Whether the server accepts the credential is a separate line. Doctor also lists
+pending requests and a kept `token.previous`.
+
+### Credential lookup and checks
 
 A nonempty `QUIPU_AUTH_TOKEN` after trimming takes precedence over `QUIPU_AUTH_TOKEN_FILE`,
 then the default `~/.config/quipu/token`. Files are read on every request so
