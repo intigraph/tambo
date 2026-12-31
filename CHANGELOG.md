@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.20.3](https://github.com/intigraph/tambo/compare/v0.20.2...v0.20.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **builtins:** bump desire-path to 0.20.0 (aegis-1i5h1j.5) ([#530](https://github.com/intigraph/tambo/issues/530)) ([232a4c1](https://github.com/intigraph/tambo/commit/232a4c19aa0d44e78ce8d675dc9e5861c3361d8c))
+* **builtins:** bump yupana to 0.29.2 (aegis-1i5h1j.5) ([#529](https://github.com/intigraph/tambo/issues/529)) ([1284b79](https://github.com/intigraph/tambo/commit/1284b799d82207d1ac7bc8dd6a6d9e0d3e842986))
+* **members:** bump seeds to 0.51.4 ([73d8282](https://github.com/intigraph/tambo/commit/73d8282470161e62e68cf53f2cfa008f557ca32e))
+* **members:** bump seeds to 0.51.4 (aegis-1i5h1j.5) ([85c5826](https://github.com/intigraph/tambo/commit/85c582617c1cfbe1f5a6f3292e1918299cf331aa))
+
 ## [0.20.2](https://github.com/intigraph/tambo/compare/v0.20.1...v0.20.2) (2026-12-30)
 
 
