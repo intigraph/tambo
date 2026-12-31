@@ -221,8 +221,10 @@ pub fn verify(plan: &crate::model::Plan) -> Result<()> {
         let hooks = Command::new("yupana")
             .args(["--tenant", tenant, "hooks", "status"])
             .output()?;
-        if !hooks.status.success() {
-            bail!("Yupana hook read-back failed");
+        // Exit 1 is how yupana reports zero or unconfigured items, also those of
+        // a harness this host does not have; its lines carry the counts to judge.
+        if !matches!(hooks.status.code(), Some(0 | 1)) {
+            bail!("Yupana hook read-back failed ({})", hooks.status);
         }
         crate::doctor::verify_yupana_hooks(&String::from_utf8_lossy(&hooks.stdout))?;
         let mut cases = tempfile::NamedTempFile::new()?;
