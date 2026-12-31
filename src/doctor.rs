@@ -707,39 +707,19 @@ fn read_hook_check() -> Result<serde_json::Value> {
         .args(["ops", "hooks", "check", "--json"])
         .stdin(Stdio::null())
         .output()?;
-    if !output.status.success() {
-        anyhow::bail!("st hook check failed ({})", output.status);
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
+    parse_hook_check(output.status.code(), &output.stdout)
 }
 
-/// Only st's explicit harness-wide verdict proves inactivity. A file with
-/// no observed carriers ("not-checked") can also mean unreadable session data.
-fn inactive_harness(report: &serde_json::Value, name: &str, expected: u64) -> bool {
-    if report["schema"] != "st.hook-check/1"
-        || report.get("store_error") != Some(&serde_json::Value::Null)
-        || !report["registry_errors"]
-            .as_array()
-            .is_some_and(Vec::is_empty)
-    {
-        return false;
+/// st exits 1 or 2 when any bundle on the host has a finding and still prints
+/// its report. Accept that report only when it records the same exit code.
+fn parse_hook_check(code: Option<i32>, stdout: &[u8]) -> Result<serde_json::Value> {
+    let report = serde_json::from_slice::<serde_json::Value>(stdout);
+    match (code, report) {
+        (Some(0), report) => Ok(report?),
+        (Some(code @ (1 | 2)), Ok(report)) if report["exit"] == code => Ok(report),
+        (Some(code), _) => anyhow::bail!("st hook check failed (exit {code})"),
+        (None, _) => anyhow::bail!("st hook check was killed"),
     }
-    let Some(items) = report["items"].as_array() else {
-        return false;
-    };
-    let mut count = 0;
-    for item in items.iter().filter(|item| item["harness"] == name) {
-        if item["live"] != "not-in-use" {
-            return false;
-        }
-        if item["bundle"] == "yupana" {
-            if item["configured"] != "ok" {
-                return false;
-            }
-            count += 1;
-        }
-    }
-    count == expected
 }
 
 fn verify_hooks_with(
@@ -747,30 +727,20 @@ fn verify_hooks_with(
     present: impl Fn(&str) -> bool,
     check: impl Fn() -> Result<serde_json::Value>,
 ) -> Result<()> {
+    use yupana_guard::Coverage;
     let hooks = yupana_guard::parse_hooks_status(body)
         .ok_or_else(|| anyhow::anyhow!("Yupana hook status is UNKNOWN"))?;
-    let mut report = None;
-    for name in ["claude", "codex"] {
-        if !present(name) {
-            continue;
-        }
-        let hook = hooks.iter().find(|h| h.harness == name).ok_or_else(|| {
-            anyhow::anyhow!("Yupana hook status is UNKNOWN: present harness {name} missing")
-        })?;
-        if hook.complete() {
-            continue;
-        }
-        if hook.items > 0 && hook.counts == Some((hook.items, 0, 0)) {
-            let evidence = match &report {
-                Some(value) => value,
-                None => report.insert(check()?),
-            };
-            if inactive_harness(evidence, name, hook.items) {
-                continue;
+    let check = yupana_guard::HookCheck::new(check);
+    for name in ["claude", "codex"].into_iter().filter(|name| present(name)) {
+        match yupana_guard::coverage(&hooks, name, &check) {
+            Coverage::Covered(_) | Coverage::Inactive(_) => {}
+            Coverage::Incomplete(why) => {
+                anyhow::bail!("Yupana hook coverage for {name} is incomplete: {why}")
             }
-            anyhow::bail!("Yupana hook coverage for {name} is incomplete: no live hooks and st did not prove inactivity");
+            Coverage::Unknown(why) => {
+                anyhow::bail!("Yupana hook coverage for {name} is UNKNOWN: {why}")
+            }
         }
-        anyhow::bail!("Yupana hook coverage for {name} is incomplete");
     }
     Ok(())
 }
@@ -1016,17 +986,13 @@ mod hook_verification {
     fn report(live: &str) -> serde_json::Value {
         json!({
             "schema": "st.hook-check/1", "store_error": null, "registry_errors": [],
-            "items": [{"bundle":"yupana","harness":"codex","configured":"ok","live":live}]
+            "items": [{"bundle":"yupana","harness":"codex","configured":"ok","live":live,
+                "firing": if live == "not-in-use" { live } else { "not-checked" }}]
         })
     }
 
     fn verify(body: &str, live: &str) -> Result<()> {
         verify_hooks_with(body, |name| name == "codex", || Ok(report(live)))
-    }
-
-    #[test]
-    fn active_hooks_must_fire() {
-        assert!(verify(&IDLE.replace("live ok 0", "live ok 1"), "ok").is_err());
     }
 
     #[test]
@@ -1043,9 +1009,11 @@ mod hook_verification {
 
     #[test]
     fn running_or_unknown_session() {
-        for live in ["stale", "ok", "unknown", "not-checked"] {
+        for live in ["stale", "unknown", "not-checked"] {
             assert!(verify(IDLE, live).is_err());
         }
+        // A session that started between the two reads is live in the report.
+        verify(IDLE, "ok").unwrap();
     }
 
     #[test]
@@ -1060,11 +1028,13 @@ mod hook_verification {
 
     #[test]
     fn inactivity_must_cover_the_same_harness_and_all_items() {
-        let mut evidence = report("not-in-use");
-        assert!(!inactive_harness(&evidence, "claude", 1));
-        assert!(!inactive_harness(&evidence, "codex", 2));
-        evidence["items"][0]["configured"] = json!("missing");
-        assert!(!inactive_harness(&evidence, "codex", 1));
+        for (key, value) in [("harness", "claude"), ("configured", "missing")] {
+            let mut evidence = report("not-in-use");
+            evidence["items"][0][key] = json!(value);
+            assert!(
+                verify_hooks_with(IDLE, |name| name == "codex", || Ok(evidence.clone())).is_err()
+            );
+        }
         assert!(verify(&IDLE.replace('1', "2"), "not-in-use").is_err());
     }
 
@@ -1084,26 +1054,30 @@ mod hook_verification {
 
     #[test]
     fn unavailable_check_propagates_error() {
-        assert_eq!(check_error(|| anyhow::bail!("unavailable")), "unavailable");
+        let error = check_error(|| anyhow::bail!("unavailable"));
+        assert!(
+            error.contains("UNKNOWN") && error.contains("unavailable"),
+            "{error}"
+        );
     }
 
     #[test]
     fn empty_report_cannot_prove_inactivity() {
-        assert!(check_error(|| Ok(json!({}))).contains("did not prove inactivity"));
+        assert!(check_error(|| Ok(json!({}))).contains("UNKNOWN"));
     }
 
     #[test]
-    fn live_and_direct_hooks_need_no_additional_check() {
-        for body in [
-            IDLE.replace("ok 0", "ok 1"),
-            "codex: 2/2 yupana hook(s) in config.toml".into(),
-        ] {
-            verify_hooks_with(
-                &body,
-                |name| name == "codex",
-                || panic!("unexpected st check"),
-            )
-            .unwrap();
+    fn report_with_findings_is_read_when_its_exit_code_matches() {
+        for code in [1, 2] {
+            let body = json!({"exit": code}).to_string();
+            assert!(parse_hook_check(Some(code), body.as_bytes()).is_ok());
+            assert!(parse_hook_check(Some(3 - code), body.as_bytes()).is_err());
+            assert!(parse_hook_check(Some(code), b"{}").is_err());
+            assert!(parse_hook_check(Some(code), b"").is_err());
         }
+        assert!(parse_hook_check(Some(0), b"{}").is_ok());
+        assert!(parse_hook_check(Some(0), b"not json").is_err());
+        assert!(parse_hook_check(Some(3), br#"{"exit":3}"#).is_err());
+        assert!(parse_hook_check(None, b"{}").is_err());
     }
 }
