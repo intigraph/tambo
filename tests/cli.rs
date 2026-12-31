@@ -6075,24 +6075,19 @@ fn verify_with_hook_status(codex: bool, lines: &str, code: i32) -> assert_cmd::a
         fake_tool(&bin, "codex", "exit 0");
     }
     // One healthy Claude item per shipped bundle, so Yupana has exactly one.
-    let items: Vec<_> = caboodle::hook_bundles::BUNDLES
-        .iter()
-        .map(|(_, raw)| {
-            let bundle: serde_json::Value = serde_json::from_str(raw).unwrap();
-            serde_json::json!({"bundle": bundle["name"], "version": bundle["version"],
-                "harness": "claude", "configured": "ok", "live": "ok", "firing": "ok"})
-        })
-        .collect();
-    let report = serde_json::json!({"schema": "st.hook-check/1", "store_error": null,
-        "registry_errors": [], "items": items});
-    fs::write(bin.join("st-report.json"), report.to_string()).unwrap();
     fake_tool(
         &bin,
         "st",
         r#"
 if [ "${1:-}" = --version ]; then echo 'st 0.4.0 (test)'; exit 0; fi
-if [ "$*" = 'ops hooks check --json' ]; then cat "$(dirname "$0")/st-report.json"; exit 0; fi
-exit 2"#,
+[ "$*" = 'ops hooks check --json' ] || exit 2
+printf '{"schema":"st.hook-check/1","store_error":null,"registry_errors":[],"items":['
+sep=''
+while read -r name version; do
+  printf '%s{"bundle":"%s","version":"%s","harness":"claude","configured":"ok","live":"ok","firing":"ok"}' "$sep" "$name" "$version"
+  sep=','
+done < "$(dirname "$0")/st-versions.log"
+echo ']}'"#,
     );
     fs::write(bin.join("hook-status.txt"), lines).unwrap();
     fs::rename(bin.join("yupana"), bin.join("yupana-base")).unwrap();
