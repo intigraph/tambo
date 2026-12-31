@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.4](https://github.com/intigraph/tambo/compare/v0.20.3...v0.20.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **doctor:** judge Yupana hooks per item from the st hook check ([#470](https://github.com/intigraph/tambo/issues/470)) ([d44c47e](https://github.com/intigraph/tambo/commit/d44c47edfd9fdd90f8ef7329e2c27089b8302a9a))
+* **verify:** judge Yupana hook status when yupana exits 1 ([#534](https://github.com/intigraph/tambo/issues/534)) ([407e4af](https://github.com/intigraph/tambo/commit/407e4af9bf0fc3eec7a0a610419cee827b24504f))
+
 ## [0.20.3](https://github.com/intigraph/tambo/compare/v0.20.2...v0.20.3) (2026-12-31)
 
 
