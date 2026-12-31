@@ -166,8 +166,12 @@ fn st_coverage(report: &Value, name: &str, items: u64, configured: u64) -> Cover
         "{items} hook item(s) (configured {configured_ok}, live {live_ok}, firing {proven})"
     );
     if unconfigured + stale + silent > 0 {
+        let advice = match stale {
+            0 => "",
+            _ => "; for the stale ones, relaunch the sessions that were started before the hook change",
+        };
         return Coverage::Incomplete(format!(
-            "{counts}: {unconfigured} not configured, {stale} stale, {silent} silent, {unknown} unknown"
+            "{counts}: {unconfigured} not configured, {stale} stale, {silent} silent, {unknown} unknown{advice}"
         ));
     }
     if unknown > 0 {

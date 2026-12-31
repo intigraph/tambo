@@ -518,6 +518,41 @@ fn differing_item_total_is_unknown() {
 }
 
 #[test]
+fn differing_item_total_is_unknown_when_the_configured_counts_agree() {
+    for harness in HARNESSES {
+        // Yupana counts one item more than st: nothing else tells them apart.
+        let line = format!(
+            "{harness}: 3 hook item(s) via st; configured ok 2, live ok 2, firing ok 2, silent 0"
+        );
+        let report = st_report(&[(harness, &[(2, "ok", "ok", "ok")])]);
+        let detail = judge(harness, &line, &|| Ok(report.clone()), "UNKNOWN");
+        assert!(
+            detail.contains("yupana reports 3 hook item(s) and st reports 2"),
+            "{detail}"
+        );
+    }
+}
+
+#[test]
+fn stale_hooks_say_to_relaunch_the_older_sessions() {
+    const ADVICE: &str = "relaunch the sessions that were started before the hook change";
+    let healthy = (5, "ok", "ok", "ok");
+    for harness in HARNESSES {
+        let states: &[States] = &[healthy, (1, "ok", "stale", "not-checked")];
+        let line = line_for(harness, states);
+        let report = || Ok(st_report(&[(harness, states)]));
+        assert!(judge(harness, &line, &report, "incomplete").contains(ADVICE));
+        let error = super::super::verify_hooks_with(&line, |n| n == harness, report)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(ADVICE), "{error}");
+    }
+    // A relaunch repairs no other defect.
+    let silent = judge_states(&[healthy, (1, "ok", "ok", "silent")], "incomplete");
+    assert!(!silent.contains("relaunch"), "{silent}");
+}
+
+#[test]
 fn live_and_firing_totals_of_the_two_reads_are_not_compared() {
     for harness in HARNESSES {
         for (live, firing) in [(0, 0), (1, 0), (3, 3)] {
