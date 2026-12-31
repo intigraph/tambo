@@ -1,6 +1,6 @@
 [package]
 name = "tambo"
-version = "0.19.25"
+version = "0.20.3"
 edition = "2021"
 description = "Install and prove the whole AI knowledge-tool kit"
 license = "Apache-2.0"
@@ -40,6 +40,9 @@ sha2 = "0.10"
 tempfile = "3.14"
 toml = "0.8"
 toml_edit = "0.22"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 assert_cmd = "2.0"

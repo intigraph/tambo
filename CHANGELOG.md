@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.20.3](https://github.com/intigraph/tambo/compare/v0.20.2...v0.20.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **builtins:** bump desire-path to 0.20.0 (aegis-1i5h1j.5) ([#530](https://github.com/intigraph/tambo/issues/530)) ([232a4c1](https://github.com/intigraph/tambo/commit/232a4c19aa0d44e78ce8d675dc9e5861c3361d8c))
+* **builtins:** bump yupana to 0.29.2 (aegis-1i5h1j.5) ([#529](https://github.com/intigraph/tambo/issues/529)) ([1284b79](https://github.com/intigraph/tambo/commit/1284b799d82207d1ac7bc8dd6a6d9e0d3e842986))
+* **members:** bump seeds to 0.51.4 ([73d8282](https://github.com/intigraph/tambo/commit/73d8282470161e62e68cf53f2cfa008f557ca32e))
+* **members:** bump seeds to 0.51.4 (aegis-1i5h1j.5) ([85c5826](https://github.com/intigraph/tambo/commit/85c582617c1cfbe1f5a6f3292e1918299cf331aa))
+
+## [0.20.2](https://github.com/intigraph/tambo/compare/v0.20.1...v0.20.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **crew-seeds:** refuse endpoints with a port but no host ([#508](https://github.com/intigraph/tambo/issues/508)) ([7d76c26](https://github.com/intigraph/tambo/commit/7d76c261d5706f2763dda628df4ebdf3942a73d8))
+* **crew:** decline setup when st reports no version of its own ([#517](https://github.com/intigraph/tambo/issues/517)) ([df12fd1](https://github.com/intigraph/tambo/commit/df12fd10f3bcaefe32850e98540e52c6a13cbbc5))
+* **crew:** distinguish empty tmux listings from failed probes ([#523](https://github.com/intigraph/tambo/issues/523)) ([67b0f7d](https://github.com/intigraph/tambo/commit/67b0f7d5e5eae81b505ea02b4c1bfbd90b5d7282))
+* **quipu:** prepare the default model and check fresh search readiness ([#522](https://github.com/intigraph/tambo/issues/522)) ([0e25ef5](https://github.com/intigraph/tambo/commit/0e25ef58e94a9b7e788343d1f1a5e8830b402f48))
+
+## [0.20.1](https://github.com/intigraph/tambo/compare/v0.20.0...v0.20.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **crew:** persist Seeds settings with managed socket installs ([#477](https://github.com/intigraph/tambo/issues/477)) ([0ff39f2](https://github.com/intigraph/tambo/commit/0ff39f29d378ac152aceabd6629851c69a8aab09))
+
+## [0.20.0](https://github.com/intigraph/tambo/compare/v0.19.26...v0.20.0) (2026-12-29)
+
+
+### Features
+
+* **crew:** configure Seeds boards and initialize isolated local projects ([#474](https://github.com/intigraph/tambo/issues/474)) ([c5228ba](https://github.com/intigraph/tambo/commit/c5228ba7c62875711acb50da2c399c7bd1aea715))
+* **crew:** persist explicit Shantytown socket selections and verify configuration ([6fe5cb2](https://github.com/intigraph/tambo/commit/6fe5cb2dc7fe37799077c36daf24ed2f03517504))
+* **crew:** persist explicit Shantytown sockets for reconnect ([d013478](https://github.com/intigraph/tambo/commit/d01347874a19410fb2f6a66e34e0600b01fc53a7))
+
+
+### Bug Fixes
+
+* **crew:** bind socket recovery to an existing verified store ([#476](https://github.com/intigraph/tambo/issues/476)) ([b201d14](https://github.com/intigraph/tambo/commit/b201d144542b8627a5f648090885d18d6623e33d))
+* **crew:** validate socket plans before applying stack changes ([fac4a5c](https://github.com/intigraph/tambo/commit/fac4a5c0070c54a933bde10e2576ad9c8fb94760))
+
+## [0.19.26](https://github.com/intigraph/tambo/compare/v0.19.25...v0.19.26) (2026-12-29)
+
+
+### Bug Fixes
+
+* **members:** bump seeds to 0.51.2 (aegis-1i5h1j.5) ([#471](https://github.com/intigraph/tambo/issues/471)) ([d0e083f](https://github.com/intigraph/tambo/commit/d0e083f63d7f40c7ed3bb540b86bc513816fe502))
+
 ## [0.19.25](https://github.com/intigraph/tambo/compare/v0.19.24...v0.19.25) (2026-12-28)
 
 

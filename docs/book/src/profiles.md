@@ -9,15 +9,13 @@ Those recommendations are not additional profile names.
 - `crew` — a **choice**: shantytown, creel, both, or **standalone** (no crew
   layer — the tools serve a single agent or a human directly). A tmux-resident
   crew on a host, parallel agent bursts in the browser, the pair, or neither.
-
-Both harnesses are first-class: **Claude Code and codex** can each drive the
-install, and when a crew is chosen the wizard asks which harness each role runs
-on, emitting the right per-harness configuration. The `crew` profile also
-installs Chaski for reactions and notifications, seeds (`sd`) for work tracking,
-and shuttle for signed workflows.
 - `everything` — code-intel + Desire Path + Chaski + seeds + shuttle; isolated
   failure-ingest/read proof, a seeds marker round trip, and a shuttle run round
   trip
+
+The `crew` profile also includes Chaski, seeds and shuttle. Choose the agent
+program separately. [Compare harnesses and verify their integrations](harnesses.md)
+before assigning a role in Shantytown.
 
 When a plan selects both seeds and Desire Path, `apply` also sets the Desire
 Path command alias `bd -> sd`, so an agent that types `bd` from habit reaches
@@ -131,11 +129,154 @@ recorded no-op, so re-running converges without re-downloading weights.
 Provisioned artifacts land in `.caboodle/state.json` under `models`, exactly
 like every other step.
 
-**What verify proves today, stated plainly:** verification re-hashes every
-artifact on disk against the plan's pinned digest and goes red on drift or
-absence. It does **not** yet prove an embed-and-search round-trip — the
-installed Quipu exposes no reviewed embeddings contract for Tambo to
-drive, and wiring a proof that cannot fail would be exactly the banner the
-three-proofs rule forbids. When that contract lands, the round-trip
-(auto-embedded episode against an isolated store, absent-control first,
-search finds it) is the check that belongs here.
+Verification re-hashes each custom artifact and fails on drift or absence.
+See [local Quipu search](installing.md#local-quipu-search) for how to activate
+a custom pair or use Quipu's default cache. The provider check during setup
+does not measure recall or prove coverage of existing facts.
+
+## Reconnect to a Shantytown crew
+
+A software-only install checks the reviewed `st` version and leaves tmux alone.
+Use that option for the default server (bare tmux) or to keep an existing
+configuration unmanaged. Tambo never chooses a socket from the current pane.
+For a named server, give `tambo init --guided` the absolute store directory
+and the exact name passed to `tmux -L`. For a scripted install with an intent
+file, use the same pair in the plan.
+
+```sh
+store="$HOME/project/.shanty"
+tambo plan --profile crew --crew shantytown --shanty-root "$store" --tmux-socket example-pool
+tambo install
+```
+
+### Set up the socket and Seeds together
+
+The plan records `root` and `socket` under `[crew.shantytown]`. This also works
+with `--crew both`. With that pair, `tambo apply` and `tambo install` configure
+both `[tmux] socket` and the Seeds board in `shantytown.toml`, even if the
+socket already matches or you pass `--skip-install`. The store's parent must
+exist. Tambo can create the store and the configuration file.
+
+- **Existing board.** Tambo reads `[env]` in the store's configuration.
+  Supply `SEEDS_GRAPH`, a prefix (`SHANTY_SD_PREFIX` or `SEEDS_PREFIX`) and
+  one location. Use an absolute path to a nonempty database
+  (`SHANTY_SD_STORE` or `SEEDS_QUIPU_STORE`) or a credential-free Quipu base
+  URL (`SHANTY_SD_QUIPU` or `SEEDS_QUIPU_URL`). Each pair must agree if both
+  keys exist. Tambo fills in missing aliases and `SHANTY_BACKEND = "seeds"`,
+  preserving the selection and unrelated settings.
+- **Fresh store with no selection.** Tambo runs `sd` in a temporary directory
+  inside the store. It initializes an empty project with prefix `crew`, uses
+  the graph returned by `sd init`, and checks the empty database after export
+  and import with `sd info`. It moves the project to `$store/.seeds` and
+  saves the selection pointing to `$store/.seeds/seeds.db`. A repeat run
+  reuses that board.
+
+If staging fails, Tambo discards the temporary project before writing the
+configuration. The store directory may remain. Fix the reported `sd` error
+and retry the same plan. If saving the configuration fails after the move,
+Tambo attempts to move the project back. Inspect both the file and the
+project before retrying if rollback or later verification fails.
+
+For a partial selection, conflicting aliases, two locations or another
+backend, back up the store and reconcile `[env]` with the intended board.
+An existing tracker or `.seeds` or `.quipu` directory without a selection
+requires explicit board selection. Existing tasks in `items/` require
+migration. Stop and preserve the data instead of deleting it to force setup.
+
+Tambo checks the configuration with the reviewed Shantytown 0.4.0 in an
+empty test registry.
+The upstream 0.4.0 tag supports this socket and attach workflow but lacks
+the separate `st ops hooks` interface. A full stack install that needs hook
+registration or verification will report that failure even after the socket
+is configured. The recovery command below needs no hook registration.
+Other versions may differ. If Tambo refuses an installed version, leave it
+in place and consult its help before changing anything.
+
+### Repair an existing install
+
+Use `tambo crew-socket` for socket-only repair. It requires an existing
+store and can create `shantytown.toml` or add a missing `[tmux] socket`.
+It leaves a matching socket alone and neither initializes nor verifies
+a Seeds board. For both workflows, use an absolute path with no
+symbolic links in any component.
+
+Find the original store and socket from the crew's launch settings. For
+example, if the crew was launched with `tmux -L shanty`, first confirm the
+expected session names on that server. Use the same user and tmux socket
+directory in both shells.
+
+```sh
+store="$HOME/project/.shanty"
+tmux -L shanty list-sessions
+tambo crew-socket --shanty-root "$store" --tmux-socket shanty
+```
+
+Stop if the sessions are missing. Check the store, server name and
+`TMUX_TMPDIR` before retrying. Do not restart the crew or kill a server.
+A conflicting or explicitly empty socket in `[tmux]` or
+`settings/tmux-socket` needs manual review. Back up the configuration and
+resolve the discrepancy before retrying. The recovery command leaves agents
+and sessions running and does not update saved plans.
+
+### When socket setup refuses to write
+
+Pause other writers to the store, including editor autosaves. Confirm
+`$store` is the intended directory. Inspect the file named in the error
+(use `"$store/settings/tmux-socket"` for the legacy setting).
+
+```sh
+ls -li "$store/shantytown.toml"
+```
+
+#### `unsafe owner, permissions or hard links`
+
+Check the owner, mode and link count (the number after the mode).
+A count above one means names share one file. Editing through
+any name changes the file for everyone. Identify
+the other names and who uses them before proceeding. Keep them intact
+and save an independent backup in a private directory. Have the store
+owner put the reviewed settings at the expected path as a separate
+regular file with one link. Check that the user running Tambo owns it,
+that no special mode bits are set and that neither group nor others can
+write to it. These checks apply even with one link. Never relax permissions
+to get past the check.
+
+#### `Shantytown configuration changed during setup`
+
+Tambo stopped before replacing the file. The store may have moved, or another
+writer may have created or edited `shantytown.toml` or changed its
+permissions. Save the current file and your proposed edits under separate
+private names. Tambo does not keep its temporary draft. Compare both
+copies locally, check their modes and reconcile the intended socket with
+the other writer's changes. Keep unrelated settings and any tighter
+permissions.
+
+#### Retry after review
+
+Once the store is stable and the settings agree, retry the same
+`tambo crew-socket` command above for socket-only repair, or rerun the
+original setup for the full install. Verify from a fresh shell below.
+
+### Verify from a fresh shell
+
+Open a shell outside tmux without board or socket overrides. Set the store
+again and compare `[env]` and `[tmux]` in `$store/shantytown.toml` with the
+intended board and server. For a local project initialized by Tambo, run
+
+```sh
+store="$HOME/project/.shanty"
+(cd "$store" && sd info --json)
+```
+
+Check `graph`, `config.issue_prefix` and `database_path` against the saved
+selection. For an external board, local project discovery can point elsewhere.
+If `st --root "$store" work item show --help` is supported, read a known
+item with `st --root "$store" work item show "$id"` after setting `id` to
+its ID. Confirm its title. An empty board or an unavailable command leaves
+that read unproven. The socket check alone cannot confirm board access.
+
+[Confirm the intended pane without starting an agent](crew-contracts.md#shantytown-verification)
+using the socket and store from the plan.
+To reproduce the check without a live server, run
+`sh scripts/test-crew-socket.sh /absolute/path/to/tambo /absolute/path/to/st`
+with the reviewed virtual environment's st executable.

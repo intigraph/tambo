@@ -82,6 +82,7 @@ pub(crate) fn decide_convergence(
 
 pub fn apply(plan: &Plan, state_path: &Path, skip_install: bool) -> Result<State> {
     plan.validate()?;
+    crew::preflight(plan)?;
     crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     let mut failures = Vec::new();
@@ -289,6 +290,7 @@ pub fn apply(plan: &Plan, state_path: &Path, skip_install: bool) -> Result<State
             println!("embedding-model {}: {outcome}", artifact.name);
         }
     }
+    crate::quipu_search::prepare(plan, skip_install).context("local Quipu search setup")?;
     #[cfg(unix)]
     if let Some(mcp) = &plan.quipu_mcp {
         let outcome = crate::quipu_mcp::provision(&mcp.url, mcp.token_file.as_deref())
@@ -859,6 +861,7 @@ pub fn check_updates(plan: &Plan) -> Result<bool> {
 /// each changed tool before recording it as current.
 pub fn update(plan: &Plan, state_path: &Path, evidence: &CrewEvidence) -> Result<State> {
     plan.validate()?;
+    crew::preflight(plan)?;
     crate::yupana_guard::selected(plan)?;
     let mut state = State::read(state_path)?;
     if crate::package::brew_program().is_some()

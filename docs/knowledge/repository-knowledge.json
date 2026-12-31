@@ -8,7 +8,7 @@
       "source": "README.md",
       "subject": "http://aegis.gastown.local/ontology/doc/tambo/README.md",
       "summary": "Tambo installs and verifies the knowledge-tool stack from a reviewable plan. The transition retains the caboodle command and existing plan/state paths; publication and installed verification remain separate.",
-      "source_sha256": "70e69d0c89b72584260b5cde3fabdb971221fc2b0d76d03456c652b3a44f643f",
+      "source_sha256": "33655298dcbeb29917001288fe37b97d88590ea8541e0d3108391d8307ea6e0a",
       "type": "Concept"
     },
     {
@@ -23,8 +23,8 @@
       "kind": "interface",
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fmain.rs",
-      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses. On Unix, memory apply --recover-missing-plan OLD_DIR replaces hooks that reference a missing plan directory. It cannot restore the old undo data.",
-      "source_sha256": "4b72c9d469abad1c245667566b67be89391dff3666a74f9a4a750b0b6997fdf4",
+      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses. On Unix, memory apply --recover-missing-plan OLD_DIR replaces hooks that reference a missing plan directory. It cannot restore the old undo data. The plan command accepts --shanty-root and --tmux-socket together. The crew-socket command configures an existing store without starting agents.",
+      "source_sha256": "d1eecc6fbb83f4d1e37791f42cf90650d3ac3f2f8a8115a87dae84f5d36d97da",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "tambo and compatible caboodle command tree"
@@ -34,8 +34,8 @@
       "kind": "interface",
       "source": "src/model.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fmodel.rs",
-      "summary": "The serialized Plan schema defines profiles, ordered tools, optional shares and destination database, intended-use contracts and host exclusions. Plans selecting Yupana require explicit guard mode, endpoint, tenant scopes and rule cases before installation or verification. Unknown plan fields are rejected.",
-      "source_sha256": "f4d478c556f416aab99aff6150dadb4936e3d8f4f207842a88fd6ace30e7322c",
+      "summary": "The serialized Plan schema defines profiles, ordered tools, optional shares and destination database, intended-use contracts and host exclusions. Plans selecting Yupana require explicit guard mode, endpoint, tenant scopes and rule cases before installation or verification. Unknown plan fields are rejected. Only Shantytown and both modes accept optional socket setup, which requires an absolute store path and a named tmux socket.",
+      "source_sha256": "cdf4f0be8df9a812c1bc8569e523af71547fb8624a93b7fa24fce1f657c2a67a",
       "properties": {
         "interfaceKind": "file-format",
         "publicName": "caboodle-plan.toml Plan and JSON State"
@@ -46,7 +46,7 @@
       "source": "src/adapter.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fadapter.rs",
       "summary": "The Adapter trait separates desired version, installation, version read-back and functional verification. Built-in adapters integrate the selected stack tools; package adapters may bind verification to PATH executables.",
-      "source_sha256": "8b74a55db554c7c00b8c525c06b9a033c2c9c9525ddf5378e9fb978ec936f393",
+      "source_sha256": "5cf4dd62ed7c6331a9050345ca643f803da40ab294a733eede08bd04b657b0ef",
       "properties": {
         "interfaceKind": "library",
         "publicName": "caboodle::adapter::Adapter"
@@ -72,7 +72,7 @@
       "source": "README.md",
       "subject": "http://aegis.gastown.local/ontology/doc/tambo/README.md",
       "summary": "Start with the local single-user quickstart and its verified-tool success checks before selecting remote service mode.",
-      "source_sha256": "70e69d0c89b72584260b5cde3fabdb971221fc2b0d76d03456c652b3a44f643f",
+      "source_sha256": "33655298dcbeb29917001288fe37b97d88590ea8541e0d3108391d8307ea6e0a",
       "properties": {
         "startHereOrder": 1,
         "glossaryTerm": "https://scbrown.github.io/quechua/ns#Tool"
@@ -83,7 +83,7 @@
       "source": "docs/book/src/configuration.md",
       "subject": "http://aegis.gastown.local/ontology/doc/tambo/docs%2Fbook%2Fsrc%2Fconfiguration.md",
       "summary": "Read the TOML plan, JSON progress state and explicit remote credential boundaries before changing installation targets or endpoint configuration. Yupana deployment requires reviewed policy mode, tenant scopes and paired projected-rule cases, backed by an issued credential.",
-      "source_sha256": "b2de1b87e4eb179823be911634a32580c2dbd15d4b8b2a1e71c1e18f530ff579",
+      "source_sha256": "b942e509f8feebda7ddbb502497aabbbc3cb825ff546a444700f9f5c42064a01",
       "properties": {
         "startHereOrder": 2
       }

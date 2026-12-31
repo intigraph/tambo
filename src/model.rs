@@ -100,6 +100,7 @@ pub enum CrewRouting {
 #[serde(deny_unknown_fields)]
 pub struct CrewSelection {
     pub mode: CrewMode,
+    pub shantytown: Option<ShantytownSetup>,
     pub durable_owner: Option<CrewOwner>,
     pub burst_owner: Option<CrewOwner>,
     pub routing: Option<CrewRouting>,
@@ -144,11 +145,47 @@ impl CrewPolicy {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShantytownSetup {
+    pub root: PathBuf,
+    pub socket: String,
+}
+
+impl ShantytownSetup {
+    pub fn validate_root(root: &Path) -> Result<()> {
+        if !root.is_absolute()
+            || root
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || root.parent().is_none()
+        {
+            bail!("select an absolute Shantytown store directory without ..");
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        Self::validate_root(&self.root)?;
+        if self.socket.is_empty()
+            || self.socket.starts_with(['.', '-'])
+            || !self
+                .socket
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            bail!("expected a named tmux socket (letters, digits, underscore, dot or hyphen)");
+        }
+        Ok(())
+    }
+}
+
 impl CrewSelection {
     pub fn for_mode(mode: CrewMode) -> Self {
         match mode {
             CrewMode::Shantytown => Self {
                 mode,
+                shantytown: None,
                 durable_owner: Some(CrewOwner::Shantytown),
                 burst_owner: None,
                 routing: Some(CrewRouting::SingleOwner),
@@ -156,6 +193,7 @@ impl CrewSelection {
             },
             CrewMode::Creel => Self {
                 mode,
+                shantytown: None,
                 durable_owner: None,
                 burst_owner: Some(CrewOwner::Creel),
                 routing: Some(CrewRouting::SingleOwner),
@@ -163,6 +201,7 @@ impl CrewSelection {
             },
             CrewMode::Both => Self {
                 mode,
+                shantytown: None,
                 durable_owner: Some(CrewOwner::Shantytown),
                 burst_owner: Some(CrewOwner::Creel),
                 routing: Some(CrewRouting::ExplicitHandoff),
@@ -170,6 +209,7 @@ impl CrewSelection {
             },
             CrewMode::Standalone => Self {
                 mode,
+                shantytown: None,
                 durable_owner: None,
                 burst_owner: None,
                 routing: None,
@@ -180,6 +220,13 @@ impl CrewSelection {
 
     fn validate(&self) -> Result<()> {
         let mut expected = Self::for_mode(self.mode);
+        if let Some(setup) = &self.shantytown {
+            if !matches!(self.mode, CrewMode::Shantytown | CrewMode::Both) {
+                bail!("socket setup requires a Shantytown crew");
+            }
+            setup.validate()?;
+            expected.shantytown = Some(setup.clone());
+        }
         expected.policy = self.policy.clone();
         if self != &expected {
             bail!(
@@ -387,6 +434,9 @@ pub struct StackConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuipuStackConfig {
+    /// Older reviewed plans did not authorize a model download.
+    #[serde(default)]
+    pub install_default_model: bool,
     pub owl: QuipuOwlConfig,
 }
 
@@ -400,6 +450,7 @@ impl StackConfig {
     pub fn recommended() -> Self {
         Self {
             quipu: QuipuStackConfig {
+                install_default_model: true,
                 owl: QuipuOwlConfig {
                     reactive_materialize: true,
                 },

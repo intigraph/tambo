@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use crate::model::{QuipuFlavor, ToolName};
 
 mod manifest;
+pub(crate) mod onnx;
 mod quipu_alias;
 pub(crate) use manifest::{
     find_program, hermetic_via, identify_member, prove_release, release_target, single_program,
@@ -243,7 +244,7 @@ pub fn adapter_for_plan(name: ToolName, plan: &crate::model::Plan) -> Result<Box
     }))
 }
 
-fn output<P, I, S>(program: P, args: I, cwd: Option<&Path>) -> Result<Output>
+pub(crate) fn output<P, I, S>(program: P, args: I, cwd: Option<&Path>) -> Result<Output>
 where
     P: AsRef<OsStr>,
     I: IntoIterator<Item = S>,
@@ -278,7 +279,10 @@ where
     S: AsRef<OsStr>,
 {
     let program = program.as_ref();
-    let result = output(program, args, cwd)?;
+    check_output(program, output(program, args, cwd)?)
+}
+
+pub(crate) fn check_output(program: &OsStr, result: Output) -> Result<Output> {
     if !result.status.success() {
         bail!(
             "{} failed ({})\nstdout:\n{}\nstderr:\n{}",
@@ -687,7 +691,7 @@ pub fn repair_owned_quipu_alias() -> Result<String> {
     )
 }
 
-fn selected_quipu_client() -> Result<PathBuf> {
+pub(crate) fn selected_quipu_client() -> Result<PathBuf> {
     let owned = cargo_program("quipu");
     if owned.is_file() {
         return Ok(owned);

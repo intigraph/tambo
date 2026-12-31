@@ -7,6 +7,7 @@ pub mod builtin_bump;
 pub mod builtin_pins;
 pub mod configuration;
 pub mod crew;
+pub mod crew_seeds;
 pub mod doctor;
 pub mod dp_alias;
 pub mod embedding;
@@ -48,6 +49,7 @@ mod quipu_credential;
 mod quipu_layout;
 #[cfg(unix)]
 pub mod quipu_mcp;
+mod quipu_search;
 #[cfg(all(test, unix))]
 mod test_exec;
 pub mod vocabulary;

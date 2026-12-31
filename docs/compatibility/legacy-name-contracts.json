@@ -1180,6 +1180,7 @@
         "671897a82f87cdadb505f73d98189d8d959904e79108daf20590523d9a57bbac": 1,
         "6897a9185b33a0b4a9b49a4824ee1885f1be77dcc58a47b57835f6426eb7a398": 1,
         "6aafad05c98fb8f870f0d6348add945c4a217a401f0404c1696bb66b6be0d376": 1,
+        "6b1770793802b46e486c292f2483eab8aadd7b1350d68d82e533b72d7c48ee85": 1,
         "715a72fdf203a46e9d375b07032735f2fdaabbe99450b6224b8e5f0e32f157b7": 1,
         "7d2cbc61a8d3c4b75764950ee5093756866a7abe4a8f3923e1a1e3a38a35882a": 1,
         "7e641ed94354a72c24b35ea2af43589f731b2bbee6e4163af285d3e206298007": 1,
@@ -1206,6 +1207,7 @@
         "a930597ce8720010eeb2542ffd226785c75498bba84c79734bc117aa83ca8a4b": 1,
         "acb9ea142447e7b70df7cf1406c9c8a6669dd6271b6c424047fe9bd1b115fb49": 1,
         "b3109b179e94ad12583f82dace9941db4790373102bae43803d931a2c96714bb": 1,
+        "b6b44dcde1f4fdc6502c8f37ab2e1a518e880d05cb4042ed5f96d06d2eab7ccb": 1,
         "bce9e96ae286a0d44948734561da0c42e0175c99d39d1c6bfa1428f8c71a6119": 1,
         "c0aeb95a57ba3a753312a88da724f0ec113af998370d1251c9f829ea72d5563c": 1,
         "c153625df64ec2e1bf9c77d0438c0810c27a075f706e271e98360500ddc82bf1": 1,
@@ -1229,6 +1231,7 @@
         "e3347665445042c5ec8a95f0f2759c38a1e06b7bf01435476b54fbb6ff54900e": 2,
         "e7eba4ca1990e21a4000311e55fdbe21c71862c02ac56665048a76b519b733ad": 1,
         "e809f537f0911a1b9c407ef127092b74735cca5858ebc9cd13c755fc40a071b5": 1,
+        "eb2cf830443c405533a9ca931dba2dd86fa08ae92bc371b7fd0009371cad9a41": 1,
         "ec5b1c3584e7fa4070055a94874a2fede18162561f7aba8a0fa6e69036535400": 1,
         "f4f5923d03d0081ee123e5610d38db5ac07a0e0996b0e4b9f12f9f68a507834d": 1,
         "f53bb0feee8206148312ad6e12e5f2db7a259332c5c4d8e474c9cf44aa763c68": 1,
@@ -1239,6 +1242,36 @@
         "fecc03fb6ec7ab6cde77654004193ab30d9bb48b7f97ebe0a34bcf1ec07c8333": 1
       },
       "reason": "Explicit compatibility: retained Rust import ABI, persisted state/configuration/environment keys, old executable and version/refusal probes; current product prose is renamed."
+    },
+    "tests/crew_probe_streams.rs": {
+      "lines": {
+        "0a934d0c3b7bef286bc0f5de6bac5f8604c3a48b931546b9a9e82b1a33f20eb8": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
+    },
+    "tests/crew_seeds_endpoint.rs": {
+      "lines": {
+        "5c2c3d7b331f7d7d2d42b56e111432ea597f5d51d1d77a0c822816b5ae852492": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
+    },
+    "tests/crew_seeds_truncated.rs": {
+      "lines": {
+        "5c2c3d7b331f7d7d2d42b56e111432ea597f5d51d1d77a0c822816b5ae852492": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
+    },
+    "tests/crew_socket_resume.rs": {
+      "lines": {
+        "ac13bd4c125371e0ae39ce478e2bb2b07c51fa712dec96846850122e228aefaa": 1
+      },
+      "reason": "Explicit compatibility: persisted default guided-session path."
+    },
+    "tests/crew_version_probe.rs": {
+      "lines": {
+        "9eb23f06751638f4b749204e7faee2ec842affca6d467de6350a21354ccd046e": 1
+      },
+      "reason": "Explicit compatibility: retained Rust import ABI."
     },
     "tests/endpoint_trust_cli.rs": {
       "lines": {

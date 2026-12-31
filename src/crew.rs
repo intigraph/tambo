@@ -14,6 +14,40 @@ use crate::{
     model::{CrewMode, CrewRuntimeState, CrewSelection, State},
 };
 
+#[cfg(unix)]
+mod socket;
+
+#[cfg(not(unix))]
+mod socket {
+    use crate::model::ShantytownSetup;
+    use anyhow::{bail, Result};
+
+    pub fn configure_socket(_: &ShantytownSetup) -> Result<()> {
+        bail!("named tmux setup requires Unix file permissions")
+    }
+    pub(super) fn preflight(setup: &ShantytownSetup, _: bool) -> Result<()> {
+        configure_socket(setup)
+    }
+    pub(super) use configure_socket as install;
+    pub(super) use configure_socket as verify;
+}
+
+pub use socket::configure_socket;
+
+pub(crate) fn preflight(plan: &crate::model::Plan) -> Result<()> {
+    if let Some(setup) = plan.crew.as_ref().and_then(|c| c.shantytown.as_ref()) {
+        let observed = shantytown_installed();
+        match shantytown_convergence(&observed) {
+            Convergence::Decline => {
+                bail!("socket setup unsupported: {}", decline_reason(&observed))
+            }
+            Convergence::Install => socket::preflight(setup, false)?,
+            Convergence::Current => socket::preflight(setup, true)?,
+        }
+    }
+    Ok(())
+}
+
 const SHANTYTOWN_VERSION: &str = "0.4.0";
 const SHANTYTOWN_WHEEL_SHA256: &str =
     "afd52cb5e2b8c67eef8fa7e3aa4e8c725419d0f1f3e84184d6a01b52134ca8ac";
@@ -36,6 +70,9 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
                 // Never install the older reviewed pin over a newer, unknown or
                 // unreadable st (aegis-fv4): that is a downgrade on a guess.
                 println!("shantytown: {}; not installed", decline_reason(&observed));
+                if selection.shantytown.is_some() {
+                    bail!("socket setup unsupported by this st version");
+                }
                 return apply_creel(selection, state, skip_install);
             }
             Convergence::Install => {
@@ -46,7 +83,11 @@ pub fn apply(selection: &CrewSelection, state: &mut State, skip_install: bool) -
             }
         }
         record(state, "shantytown", shantytown_version()?, false);
-        println!("shantytown: applied");
+        if let Some(setup) = &selection.shantytown {
+            socket::install(setup)?;
+        } else {
+            println!("shantytown: applied software only; session readiness unverified");
+        }
     }
     apply_creel(selection, state, skip_install)
 }
@@ -66,8 +107,12 @@ fn apply_creel(selection: &CrewSelection, state: &mut State, skip_install: bool)
 pub fn verify(selection: &CrewSelection, evidence: &CrewEvidence, state: &mut State) -> Result<()> {
     if selects_shantytown(selection.mode) {
         let version = shantytown_version()?;
+        if let Some(setup) = &selection.shantytown {
+            socket::verify(setup)?;
+        } else {
+            println!("shantytown: verified software only; session readiness unverified");
+        }
         record(state, "shantytown", version, true);
-        println!("shantytown: verified");
     }
     if selects_creel(selection.mode) {
         verify_creel_bundle()?;
@@ -89,7 +134,15 @@ pub fn check_updates(selection: &CrewSelection) -> bool {
     let mut current = true;
     if selects_shantytown(selection.mode) {
         match (shantytown_version(), shantytown_installed()) {
-            (Ok(version), _) => println!("shantytown: current ({version})"),
+            (Ok(version), _) => {
+                println!("shantytown: software current ({version})");
+                if let Some(setup) = &selection.shantytown {
+                    if let Err(error) = socket::verify(setup) {
+                        println!("shantytown: socket configuration needs attention ({error:#})");
+                        current = false;
+                    }
+                }
+            }
             (Err(error), Observed::Absent) => {
                 current = false;
                 println!(
@@ -198,7 +251,7 @@ fn shantytown_convergence(observed: &Observed) -> Convergence {
         Observed::Unreadable(_) => return Convergence::Decline,
         Observed::Version(version) => version,
     };
-    if installed.starts_with(&format!("st {SHANTYTOWN_VERSION}")) {
+    if reviewed_version(installed) {
         return Convergence::Current;
     }
     match crate::release_update::behind_reviewed(installed, &format!("st {SHANTYTOWN_VERSION}")) {
@@ -235,15 +288,37 @@ fn shantytown_installed() -> Observed {
         return Observed::Absent;
     }
     match checked("st", ["--version"], None) {
-        Ok(output) => Observed::Version(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        Ok(output) => reported_version(&String::from_utf8_lossy(&output.stdout)),
         Err(error) => Observed::Unreadable(format!("{error:#}")),
     }
+}
+
+/// A zero exit proves nothing by itself. The version comparison ignores the
+/// program name, so output that does not name st must never reach it: another
+/// program's lower number would read as an old st to replace.
+fn reported_version(stdout: &str) -> Observed {
+    let reported = stdout.trim();
+    match reported.split_whitespace().next() {
+        Some("st") => Observed::Version(reported.to_owned()),
+        Some(_) => Observed::Unreadable(format!(
+            "st --version succeeded with unrelated output {:?}",
+            reported.lines().next().unwrap_or_default()
+        )),
+        None => Observed::Unreadable("st --version succeeded with empty output".into()),
+    }
+}
+
+fn reviewed_version(version: &str) -> bool {
+    version
+        .split_whitespace()
+        .take(2)
+        .eq(["st", SHANTYTOWN_VERSION])
 }
 
 fn shantytown_version() -> Result<String> {
     let output = checked("st", ["--version"], None)?;
     let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if !version.starts_with(&format!("st {SHANTYTOWN_VERSION}")) {
+    if !reviewed_version(&version) {
         bail!("Shantytown version is incompatible: {version}");
     }
     Ok(version)
@@ -458,7 +533,7 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, label: &str) -> Result<T
 
 #[cfg(test)]
 mod convergence_tests {
-    use super::{shantytown_convergence, Convergence, Observed};
+    use super::{reported_version, shantytown_convergence, Convergence, Observed};
 
     #[test]
     fn shantytown_never_converges_downward_or_on_a_guess() {
@@ -478,6 +553,26 @@ mod convergence_tests {
                 shantytown_convergence(&v(ahead_or_unknown)),
                 Convergence::Decline,
                 "{ahead_or_unknown}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_output_naming_st_is_a_version() {
+        for (stdout, expected) in [
+            ("st 0.4.0\n", Convergence::Current),
+            ("st 0.3.9\n", Convergence::Install),
+            ("", Convergence::Decline),
+            ("\n", Convergence::Decline),
+            ("other 0.3.9\n", Convergence::Decline),
+            ("0.3.9 0.3.9\n", Convergence::Decline),
+        ] {
+            let observed = reported_version(stdout);
+            assert_eq!(shantytown_convergence(&observed), expected, "{stdout:?}");
+            assert_eq!(
+                matches!(observed, Observed::Version(_)),
+                stdout.starts_with("st "),
+                "{stdout:?}"
             );
         }
     }
