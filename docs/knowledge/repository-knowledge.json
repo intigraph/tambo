@@ -23,8 +23,8 @@
       "kind": "interface",
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/tambo/src%2Fmain.rs",
-      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses. On Unix, memory apply --recover-missing-plan OLD_DIR replaces hooks that reference a missing plan directory. It cannot restore the old undo data. The plan command accepts --shanty-root and --tmux-socket together. The crew-socket command configures an existing store without starting agents.",
-      "source_sha256": "d1eecc6fbb83f4d1e37791f42cf90650d3ac3f2f8a8115a87dae84f5d36d97da",
+      "summary": "The Clap command tree defines quickstart, plan, apply, verify and doctor, with explicit plan/state paths and opt-in remote credential provisioning. Explicit job-slots, job-runtime, job-metadata and job-policy commands separate read-only planning from protected root apply operations. On Unix, explicit skills publish and skills sync commands publish native pendants and stage pinned whole profiles without registering harnesses. On Unix, memory apply --recover-missing-plan OLD_DIR replaces hooks that reference a missing plan directory. It cannot restore the old undo data. The plan command accepts --shanty-root and --tmux-socket together. The crew-socket command configures an existing store without starting agents. The request-quipu-credential command creates a bearer on the host and prints only its registration entry. The provision-quipu-token command installs a bearer after the server accepts it, and replaces a different one only with --replace.",
+      "source_sha256": "56983cd049e4fd2de8db9eada77db13afba50d759372034d3fafa7de8174746f",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "tambo and compatible caboodle command tree"
@@ -82,8 +82,8 @@
       "kind": "start-here",
       "source": "docs/book/src/configuration.md",
       "subject": "http://aegis.gastown.local/ontology/doc/tambo/docs%2Fbook%2Fsrc%2Fconfiguration.md",
-      "summary": "Read the TOML plan, JSON progress state and explicit remote credential boundaries before changing installation targets or endpoint configuration. Yupana deployment requires reviewed policy mode, tenant scopes and paired projected-rule cases, backed by an issued credential.",
-      "source_sha256": "b942e509f8feebda7ddbb502497aabbbc3cb825ff546a444700f9f5c42064a01",
+      "summary": "Read the TOML plan, JSON progress state and explicit remote credential boundaries before changing installation targets or endpoint configuration. Yupana deployment requires reviewed policy mode, tenant scopes and paired projected-rule cases, backed by an issued credential. A host can create its own named credential and send the administrator only the registration entry, which holds the token's SHA-256 and not the token.",
+      "source_sha256": "13dd63f1342b86c9ea0a447456047b53721fd047e507067b5f4cf5482ed941f6",
       "properties": {
         "startHereOrder": 2
       }
