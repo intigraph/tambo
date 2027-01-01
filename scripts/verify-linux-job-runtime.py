@@ -89,7 +89,7 @@ def verify_archive(path, archive_sha256, manifest_sha256, sources=None):
 def verify_directory(directory, manifest_sha256, sources=None, native=False):
     need(os.geteuid() != 0, 'inspect this artifact unprivileged')
     sources = sources or policy.load_sources()
-    files, directories, entries = {}, set(), 0
+    files, directories, entries, total = {}, set(), 0, 0
     need(directory.is_dir() and not directory.is_symlink(), 'runtime directory required')
     for parent, names, members in os.walk(directory):
         for name in names + members:
@@ -103,6 +103,8 @@ def verify_directory(directory, manifest_sha256, sources=None, native=False):
                 directories.add(relative)
             else:
                 files[relative] = policy.bounded(path)
+                total += len(files[relative])
+                need(total <= policy.MAX_TOTAL, 'runtime exceeds its bounds')
     need(directories == policy.parents(files), 'extra runtime directory')
     manifest = policy.check(split_manifest(files, manifest_sha256), files, sources)
     if native:

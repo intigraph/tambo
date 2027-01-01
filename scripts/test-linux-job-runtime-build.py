@@ -310,6 +310,16 @@ class RuntimeVerificationTests(Case):
         self.refuse('shadows host ABI', self.check,
                     self.rewrite(files={**files, 'runtime/lib/libc.so.6': policy.sha(elf(()))}))
 
+    def test_oversized_inputs_refuse(self):
+        archive = self.pack()
+        pin = digest(archive)
+        for name, value in (('MAX_TOTAL', 64), ('MAX_FILES', 2), ('MAX_FILE', 64)):
+            with self.subTest(name=name), patch.object(policy, name, value):
+                self.refuse('bound', self.check)
+                self.refuse('bound', verifier.verify_archive, archive, pin, self.manifest, self.sources)
+        with patch.object(policy, 'MAX_MANIFEST', 64):
+            self.refuse('bound', self.check)
+
     def test_archive_digest_links_duplicates_and_truncation_refuse(self):
         archive = self.pack()
         pin = digest(archive)
