@@ -118,6 +118,84 @@ fn recording_sd(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
 
 #[cfg(unix)]
 #[test]
+fn verify_requires_each_persisted_board_setting() {
+    // Isolate PATH so even an unexpected sd lookup hits the recorder.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    if std::env::var_os("TAMBO_VERIFY_CHILD").is_none() {
+        let (_, called) = recording_sd(root);
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "crew_seeds::tests::verify_requires_each_persisted_board_setting",
+            ])
+            .env_clear()
+            .env("PATH", root)
+            .env("TMPDIR", root)
+            .env("TAMBO_VERIFY_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(!called.try_exists().unwrap());
+        return;
+    }
+
+    let config = root.join("shantytown.toml");
+    let store = root.join("existing.db");
+    fs::write(&store, b"existing").unwrap();
+    let check = |contents: &str| {
+        fs::write(&config, contents).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&config)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        let result = verify(root, None);
+        assert_eq!(fs::read(&config).unwrap(), contents.as_bytes());
+        assert_eq!(
+            fs::metadata(&config).unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
+        assert_eq!(fs::read(&store).unwrap(), b"existing");
+        assert!(!root.join(".seeds").try_exists().unwrap());
+        result
+    };
+
+    for (board, left, right, target) in [
+        (
+            remote(),
+            "SHANTY_SD_QUIPU",
+            "SEEDS_QUIPU_URL",
+            "https://example.invalid",
+        ),
+        (
+            Board {
+                location: Location::Store(store.clone()),
+                ..remote()
+            },
+            "SHANTY_SD_STORE",
+            "SEEDS_QUIPU_STORE",
+            store.to_str().unwrap(),
+        ),
+    ] {
+        let complete = format!(
+            "# keep\n[env]\nSHANTY_BACKEND='seeds'\nSEEDS_GRAPH='urn:example:team'\n\
+             SHANTY_SD_PREFIX='team'\nSEEDS_PREFIX='team'\n{left}='{target}'\n{right}='{target}'\n"
+        );
+        assert_eq!(check(&complete).unwrap(), board);
+        for line in complete.lines().skip(2) {
+            let (key, _) = line.split_once('=').unwrap();
+            let incomplete = complete.replace(&format!("{line}\n"), "");
+            let err = check(&incomplete).unwrap_err();
+            assert!(err.to_string().contains(key), "missing {key}: {err}");
+            assert_eq!(check(&complete).unwrap(), board);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn reinstall_requires_matching_endpoint_and_store_aliases() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -171,6 +249,49 @@ fn reinstall_requires_matching_endpoint_and_store_aliases() {
             }
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn reinstall_preserves_board_until_missing_store_is_restored() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (sd, called) = recording_sd(root);
+    let config = root.join("shantytown.toml");
+    let store = root.join("existing.db");
+    let backup = root.join("backup.db");
+    fs::write(&store, b"existing").unwrap();
+    let original = format!(
+        "# keep\n[env]\nSHANTY_BACKEND='seeds'\nSEEDS_GRAPH='urn:example:team'\n\
+         SHANTY_SD_PREFIX='team'\nSEEDS_PREFIX='team'\n\
+         SHANTY_SD_STORE='{0}'\nSEEDS_QUIPU_STORE='{0}'\n",
+        store.display()
+    );
+    fs::write(&config, &original).unwrap();
+    let board = verify(root, None).unwrap();
+    let inode = config.metadata().unwrap().ino();
+    let assert_unchanged = || {
+        assert_eq!(config.metadata().unwrap().ino(), inode);
+        assert_eq!(fs::read(&config).unwrap(), original.as_bytes());
+        assert!(!called.try_exists().unwrap());
+        assert!(!root.join(".seeds").try_exists().unwrap());
+    };
+
+    fs::rename(&store, &backup).unwrap();
+    let error = apply(root, None, &sd).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Seeds requires an existing absolute local store"
+    );
+    assert!(!store.try_exists().unwrap());
+    assert_unchanged();
+
+    fs::rename(&backup, &store).unwrap();
+    assert_eq!(apply(root, None, &sd).unwrap(), board);
+    assert_eq!(fs::read(&store).unwrap(), b"existing");
+    assert_unchanged();
 }
 
 #[cfg(unix)]

@@ -72,6 +72,7 @@ impl Board {
                     .unwrap_or_default();
                 ensure!(
                     !host.is_empty()
+                        && !host.starts_with(':')
                         && !url.contains(['@', '?', '#', '\\'])
                         && !url.contains(char::is_whitespace)
                         && !url.contains(char::is_control),
@@ -346,6 +347,18 @@ pub(crate) fn verify_document(doc: &DocumentMut, requested: Option<&Board>) -> R
     }
     Ok(board)
 }
+
+#[cfg(all(test, unix))]
+mod dangling_links;
+
+#[cfg(all(test, unix))]
+mod export_failure;
+
+#[cfg(all(test, unix))]
+mod init_identity;
+
+#[cfg(all(test, unix))]
+mod malformed_aliases;
 
 #[cfg(all(test, unix))]
 mod recovery;

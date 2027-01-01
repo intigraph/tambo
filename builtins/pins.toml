@@ -34,23 +34,23 @@ probe = { asset = "bobbin-{tag}-{target}.tar.gz", sums_asset = "SHA256SUMS.txt" 
 [yupana]
 repo = "intigraph/yupana"
 tag = "v{version}"
-version = "0.29.1"
+version = "0.29.3"
 asset = "yupana-{tag}-{target}.tar.gz"
 sums_asset = "SHA256SUMS"
 program = "yupana"
 
 [yupana.sha256]
-aarch64-apple-darwin = "9b8230b9fd123d2f8468dcd37cc47b765046615ae26c1c32dd14308cff59d3b7"
-x86_64-apple-darwin = "c45a73c0d631351bb0c15e3f33f6b120bbf42af70662cf6ed04fd90764c023d2"
-x86_64-linux-gnu = "28d4f0d71d62c3835281e27280a78773c3799a94da63cb8d205b6aaa1647a8c9"
+aarch64-apple-darwin = "b51a2d162011598671b0258438842557c5e57df5289c53986a23d7e789239073"
+x86_64-apple-darwin = "a2dc0e7eb9a192b1f7b7f85ca93c8b8bc5572365a6b523c522eea84de0238954"
+x86_64-linux-gnu = "8aef7c63aba4f42fb648f1e35bf8b38585d9b7f083557f7fec53923cfdfdd034"
 
 # Built from source at `revision` with `go install`; the release has no
 # Tambo-consumed binary, so the bump proves the tag's commit, not an executable.
 [desire-path]
 repo = "intigraph/desire-path"
 tag = "v{version}"
-version = "0.19.2"
-revision = "9c0e11c4978bfb36b327362dfbe9af3415f25a6c"
+version = "0.20.0"
+revision = "ae45f2729a7449f4e7953fe7ea22a0f20b0e1d58"
 
 # The Camayoc SOURCE bundle: version, revision, asset and digest stay paired.
 [camayoc]

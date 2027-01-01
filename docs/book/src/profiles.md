@@ -129,14 +129,10 @@ recorded no-op, so re-running converges without re-downloading weights.
 Provisioned artifacts land in `.caboodle/state.json` under `models`, exactly
 like every other step.
 
-**What verify proves today, stated plainly:** verification re-hashes every
-artifact on disk against the plan's pinned digest and goes red on drift or
-absence. It does **not** yet prove an embed-and-search round-trip — the
-installed Quipu exposes no reviewed embeddings contract for Tambo to
-drive, and wiring a proof that cannot fail would be exactly the banner the
-three-proofs rule forbids. When that contract lands, the round-trip
-(auto-embedded episode against an isolated store, absent-control first,
-search finds it) is the check that belongs here.
+Verification re-hashes each custom artifact and fails on drift or absence.
+See [local Quipu search](installing.md#local-quipu-search) for how to activate
+a custom pair or use Quipu's default cache. The provider check during setup
+does not measure recall or prove coverage of existing facts.
 
 ## Reconnect to a Shantytown crew
 
@@ -222,6 +218,45 @@ A conflicting or explicitly empty socket in `[tmux]` or
 resolve the discrepancy before retrying. The recovery command leaves agents
 and sessions running and does not update saved plans.
 
+### When socket setup refuses to write
+
+Pause other writers to the store, including editor autosaves. Confirm
+`$store` is the intended directory. Inspect the file named in the error
+(use `"$store/settings/tmux-socket"` for the legacy setting).
+
+```sh
+ls -li "$store/shantytown.toml"
+```
+
+#### `unsafe owner, permissions or hard links`
+
+Check the owner, mode and link count (the number after the mode).
+A count above one means names share one file. Editing through
+any name changes the file for everyone. Identify
+the other names and who uses them before proceeding. Keep them intact
+and save an independent backup in a private directory. Have the store
+owner put the reviewed settings at the expected path as a separate
+regular file with one link. Check that the user running Tambo owns it,
+that no special mode bits are set and that neither group nor others can
+write to it. These checks apply even with one link. Never relax permissions
+to get past the check.
+
+#### `Shantytown configuration changed during setup`
+
+Tambo stopped before replacing the file. The store may have moved, or another
+writer may have created or edited `shantytown.toml` or changed its
+permissions. Save the current file and your proposed edits under separate
+private names. Tambo does not keep its temporary draft. Compare both
+copies locally, check their modes and reconcile the intended socket with
+the other writer's changes. Keep unrelated settings and any tighter
+permissions.
+
+#### Retry after review
+
+Once the store is stable and the settings agree, retry the same
+`tambo crew-socket` command above for socket-only repair, or rerun the
+original setup for the full install. Verify from a fresh shell below.
+
 ### Verify from a fresh shell
 
 Open a shell outside tmux without board or socket overrides. Set the store
@@ -240,18 +275,8 @@ item with `st --root "$store" work item show "$id"` after setting `id` to
 its ID. Confirm its title. An empty board or an unavailable command leaves
 that read unproven. The socket check alone cannot confirm board access.
 
-For the socket, use the saved name (here `shanty`) and replace `demo` with
-the registered agent name. Shantytown 0.4.0 supports this check.
-
-```sh
-store="$HOME/project/.shanty"
-tmux -L shanty list-sessions
-st --root "$store" attach --no-start demo
-```
-
-A visible server only proves that sessions exist. The agent's card must
-also name a live pane. Plain attach can start a missing agent. On other
-versions check `st attach --help` for `--no-start` before attempting this.
+[Confirm the intended pane without starting an agent](crew-contracts.md#shantytown-verification)
+using the socket and store from the plan.
 To reproduce the check without a live server, run
 `sh scripts/test-crew-socket.sh /absolute/path/to/tambo /absolute/path/to/st`
 with the reviewed virtual environment's st executable.

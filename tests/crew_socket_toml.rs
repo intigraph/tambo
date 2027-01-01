@@ -98,6 +98,53 @@ fn selects_socket_once_with_dotted_keys() {
 }
 
 #[test]
+fn selects_root_socket_once_despite_multiline_literal_example() {
+    check_selection(
+        "example = '''
+[tmux]
+socket = 'red'
+'''
+[tmux]
+history = 500",
+    );
+}
+
+const NESTED_SOCKET: &str = "# tmux.socket = 'disabled'\n[profiles.dev]\ntmux.socket = 'green'\n";
+
+#[test]
+fn selects_root_socket_once_despite_nested_and_commented_keys() {
+    let (temp, mut cmd) = fixture(NESTED_SOCKET);
+    let path = temp.path().join("store/shantytown.toml");
+    cmd.assert()
+        .success()
+        .stdout(contains("tmux sessions visible"));
+
+    let saved = fs::read_to_string(&path).unwrap();
+    let parsed: toml::Table = toml::from_str(&saved).unwrap();
+    assert_eq!(parsed["tmux"]["socket"].as_str(), Some("blue"));
+    assert_eq!(
+        parsed["profiles"]["dev"]["tmux"]["socket"].as_str(),
+        Some("green")
+    );
+    assert_eq!(saved.matches(NESTED_SOCKET).count(), 1);
+    assert_unchanged(&path, &saved, || {
+        cmd.assert().success();
+    });
+}
+
+#[test]
+fn refuses_root_conflict_alongside_nested_and_commented_keys_without_writing() {
+    let original = format!("tmux.socket = 'red'\n{NESTED_SOCKET}");
+    let (temp, mut cmd) = fixture(&original);
+    let path = temp.path().join("store/shantytown.toml");
+    assert_unchanged(&path, &original, || {
+        cmd.assert()
+            .failure()
+            .stderr(contains("conflicting [tmux] socket"));
+    });
+}
+
+#[test]
 fn refuses_conflicting_sockets_and_non_tables_without_writing() {
     for (input, error) in [
         (
@@ -158,4 +205,61 @@ fn refuses_truncated_table_until_corrected() {
 #[test]
 fn refuses_duplicate_socket_keys_until_corrected() {
     check_parse_refusal_and_retry("[tmux]\nsocket = 'blue'\nsocket = 'blue'");
+}
+
+const ESCAPED_SOCKET: &str = r#""sock\u0065t""#;
+
+fn quoted_socket(key: &str, value: &str) -> String {
+    format!(
+        r#"# preferences
+["tmux"]
+{key} = '{value}' # keep this
+history = 500
+[startup]
+mode = 'lite'
+"#
+    )
+}
+
+#[test]
+fn preserves_matching_quoted_socket_on_both_selections() {
+    for key in [r#""socket""#, ESCAPED_SOCKET] {
+        let original = quoted_socket(key, "blue");
+        let (temp, mut cmd) = fixture(&original);
+        let path = temp.path().join("store/shantytown.toml");
+        for _ in 0..2 {
+            assert_unchanged(&path, &original, || {
+                cmd.assert()
+                    .success()
+                    .stdout(contains("tmux sessions visible"));
+            });
+        }
+    }
+}
+
+#[test]
+fn refuses_conflicting_escaped_socket_until_corrected() {
+    let original = quoted_socket(ESCAPED_SOCKET, "red");
+    let (temp, mut cmd) = fixture(&original);
+    let path = temp.path().join("store/shantytown.toml");
+    assert_unchanged(&path, &original, || {
+        cmd.assert()
+            .failure()
+            .stderr(contains("conflicting [tmux] socket"));
+    });
+
+    let corrected = quoted_socket(ESCAPED_SOCKET, "blue");
+    fs::write(&path, &corrected).unwrap();
+    assert_unchanged(&path, &corrected, || {
+        cmd.assert()
+            .success()
+            .stdout(contains("tmux sessions visible"));
+    });
+}
+
+#[test]
+fn refuses_equivalent_socket_spellings_as_duplicate_keys() {
+    check_parse_refusal_and_retry(&format!(
+        "[\"tmux\"]\nsocket = 'blue'\n{ESCAPED_SOCKET} = 'blue'"
+    ));
 }

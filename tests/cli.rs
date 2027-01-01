@@ -193,6 +193,27 @@ fn install_fakes(root: &Path, bin: &Path) {
         "quipu",
         r#"
 if [ "${1:-}" = "--version" ]; then echo 'quipu @QUIPU@'; exit 0; fi
+if [ "${1:-}" = model ] || [ "${1:-}" = doctor ]; then
+  [ "$3" = --db ] && [ ! -e "$4" ] && [ "$4" != ".caboodle/quipu.db" ] || exit 9
+  echo "$1 $2" >> "$HOME/search.log"
+  if [ "$1 $2" = "model install" ]; then
+    [ -f "$HOME/model-cache" ] || echo fetched >> "$HOME/model-cache"
+    exit 0
+  fi
+  [ "$2" = search ] || exit 8
+  if [ -n "${FAKE_RUNTIME_ERROR:-}" ]; then
+    echo "$FAKE_RUNTIME_ERROR" >&2
+    exit 101
+  fi
+  config="$HOME/.config/bobbin/config.toml"
+  if [ -f .bobbin/config.toml ]; then config=.bobbin/config.toml; fi
+  if [ ! -f "$HOME/model-cache" ]; then
+    grep -q 'model_path = "custom.onnx"' "$config" || exit 7
+    grep -q 'tokenizer_path = "custom.json"' "$config" || exit 7
+  fi
+  printf '{"semantic_provider_ready":%s,"keyword_ready":%s,"configured_mode":"auto"}\n' "${FAKE_PROVIDER:-true}" "${FAKE_KEYWORD:-true}"
+  exit 0
+fi
 if [ "${1:-}" = "import" ]; then
   printf '%s\n' "$*" >> "$FAKE_QUIPU_IMPORT_LOG"
   if [ "${FAKE_QUIPU_IMPORT_MODE:-}" = quarantined ]; then
@@ -5333,12 +5354,7 @@ exit 2
         .success();
 }
 
-#[test]
-fn crew_socket_plan_apply_and_recovery() {
-    use std::os::unix::fs::MetadataExt;
-    let temp = tempfile::tempdir().unwrap();
-    // macOS temporary paths can start with /var, a symlink rejected by the store.
-    let root = &temp.path().canonicalize().unwrap();
+fn plan_combined_setup(root: &Path, original: Option<&str>) {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     install_fakes(root, &bin);
@@ -5354,6 +5370,12 @@ test "$3 $4 $5 $6" = "--registry files roles --check"
 test -d "$2/crew"
 test -z "${TMUX:-}${SHANTY_TMUX_SOCKET:-}"
 grep -q 'socket = "custom-2"' "$2/shantytown.toml"
+# Only the combined proposal includes the newly staged board.
+if [ -f "$HOME/on-stage" ] && grep -q SEEDS_GRAPH "$2/shantytown.toml"; then
+    test -f "$HOME/store"/.*/.seeds/seeds.db
+    test ! -e "$HOME/store/.seeds"
+    . "$HOME/on-stage"
+fi
 "#,
     );
     fake_tool(
@@ -5368,10 +5390,11 @@ echo demo
     let store = root.join("store");
     fs::create_dir(&store).unwrap();
     fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
-    let path = store.join("shantytown.toml");
-    let original = "# keep\n[startup]\nmode = 'lite'\n";
-    fs::write(&path, original).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    if let Some(text) = original {
+        let path = store.join("shantytown.toml");
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    }
     command(root, &bin)
         .args([
             "plan",
@@ -5385,6 +5408,91 @@ echo demo
         .args(["--tmux-socket", "custom-2"])
         .assert()
         .success();
+}
+
+#[test]
+fn crew_combined_setup_protects_competing_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    plan_combined_setup(root, None);
+    let store = root.join("store");
+    fs::write(
+        root.join("on-stage"),
+        r#"mkdir "$HOME/store/.seeds"
+printf 'competitor' > "$HOME/store/.seeds/project-id""#,
+    )
+    .unwrap();
+
+    command(root, &root.join("bin"))
+        .args(["apply", "--skip-install"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Seeds project changed during setup",
+        ));
+
+    let board = store.join(".seeds");
+    assert_eq!(fs::read(board.join("project-id")).unwrap(), b"competitor");
+    assert_eq!(fs::read_dir(board).unwrap().count(), 1);
+    assert!(!store.join("shantytown.toml").exists());
+    assert_eq!(fs::read_dir(store).unwrap().count(), 1);
+}
+
+#[test]
+fn crew_combined_setup_rolls_back_staged_project_on_config_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    plan_combined_setup(root, Some("# keep\n"));
+    let store = root.join("store");
+    let config = store.join("shantytown.toml");
+    let board = store.join(".seeds");
+    let hook = root.join("on-stage");
+    fs::write(store.join("unrelated"), b"keep").unwrap();
+    fs::write(
+        &hook,
+        r#"printf "[startup]\nmode = 'lite'\n" >> "$HOME/store/shantytown.toml""#,
+    )
+    .unwrap();
+
+    let apply = || {
+        command(root, &root.join("bin"))
+            .args(["apply", "--skip-install"])
+            .assert()
+    };
+    apply().failure().stderr(predicate::str::contains(
+        "Shantytown configuration changed during setup",
+    ));
+    let edited = "# keep\n[startup]\nmode = 'lite'\n";
+    assert_eq!(fs::read(&config).unwrap(), edited.as_bytes());
+    assert_eq!(fs::read(store.join("unrelated")).unwrap(), b"keep");
+    assert!(!board.exists());
+    assert_eq!(fs::read_dir(&store).unwrap().count(), 2);
+
+    fs::remove_file(hook).unwrap();
+    apply().success();
+    let saved = fs::read_to_string(config).unwrap();
+    assert!(saved.starts_with(edited));
+    let doc: toml::Value = toml::from_str(&saved).unwrap();
+    assert_eq!(doc["tmux"]["socket"].as_str(), Some("custom-2"));
+    assert_eq!(doc["env"]["SEEDS_GRAPH"].as_str(), Some("urn:test:crew"));
+    let database = board.join("seeds.db");
+    assert_eq!(doc["env"]["SHANTY_SD_STORE"].as_str(), database.to_str());
+    assert_eq!(fs::read(database).unwrap(), b"store\n");
+    assert_eq!(fs::read(store.join("unrelated")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(store).unwrap().count(), 3);
+}
+
+#[test]
+fn crew_socket_plan_apply_and_recovery() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = tempfile::tempdir().unwrap();
+    // macOS temporary paths can start with /var, a symlink rejected by the store.
+    let root = &temp.path().canonicalize().unwrap();
+    let original = "# keep\n[startup]\nmode = 'lite'\n";
+    plan_combined_setup(root, Some(original));
+    let bin = root.join("bin");
+    let store = root.join("store");
+    let path = store.join("shantytown.toml");
     command(root, &bin)
         .env("TMUX", "/other,1,2")
         .env("SHANTY_TMUX_SOCKET", "other")
@@ -5758,5 +5866,293 @@ esac
                 assert!(error.contains("SHANTY_BACKEND='seeds' is not a backend"));
             }
         }
+    }
+}
+
+#[test]
+fn quipu_search_first_launch_and_reinstall_use_the_native_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    for n in 1..=2 {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .args(["quickstart", "--no-agent-hooks"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("ready for hybrid search"));
+        assert_eq!(
+            fs::read_to_string(home.join("search.log")).unwrap(),
+            "model install\ndoctor search\n".repeat(n)
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("model-cache")).unwrap(),
+            "fetched\n"
+        );
+        // Mirror the companion server's project-first startup defaults. Explicit
+        // paths would bypass the native cache, even if only one was supplied.
+        let config = [".bobbin/config.toml", ".config/bobbin/config.toml"]
+            .map(|file| home.join(file))
+            .into_iter()
+            .find(|path| path.exists())
+            .unwrap();
+        let config: toml::Value = toml::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+        let quipu = config.get("quipu").unwrap();
+        let embedding = |key| quipu.get("embedding").and_then(|table| table.get(key));
+        let search = |key| quipu.get("search").and_then(|table| table.get(key));
+        assert!(embedding("model_path").is_none() && embedding("tokenizer_path").is_none());
+        assert!(embedding("auto_embed").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("mode").map_or(true, |v| v.as_str() == Some("auto")));
+        assert!(search("hybrid").map_or(true, |v| v.as_bool() == Some(true)));
+        assert!(search("keyword").is_none());
+        assert!(!home.join(".caboodle/quipu.db").exists());
+    }
+    for (key, message) in [
+        ("FAKE_PROVIDER", "semantic provider unavailable"),
+        ("FAKE_KEYWORD", "keyword index unavailable"),
+    ] {
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .env(key, "false")
+            .arg("apply")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(message));
+    }
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn quipu_search_runtime_repair_respects_overrides_and_checks_download() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("cargo-home/bin");
+    fs::create_dir_all(&bin).unwrap();
+    install_fakes(home, &bin);
+    fake_tool(
+        &bin,
+        "curl",
+        r#"
+echo "$*" >> "$HOME/runtime.log"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output" ]; then echo invalid > "$2"; exit 0; fi
+  shift
+done
+exit 1
+"#,
+    );
+    let library = if cfg!(target_os = "macos") {
+        "libonnxruntime.dylib"
+    } else {
+        "libonnxruntime.so"
+    };
+    let run = || {
+        let mut cmd = command(home, &bin);
+        cmd.env_remove("QUIPU_SERVER")
+            .env_remove("ORT_DYLIB_PATH")
+            .env(
+                "FAKE_RUNTIME_ERROR",
+                format!("Failed to load ONNX Runtime dylib: failed to load from `{library}`"),
+            )
+            .args(["quickstart", "--no-agent-hooks"]);
+        cmd
+    };
+    run()
+        .env("ORT_DYLIB_PATH", "/explicit")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("doctor search failed"));
+    assert!(!home.join("runtime.log").exists());
+    run().assert().failure().stderr(predicate::str::contains(
+        "ONNX Runtime archive checksum mismatch",
+    ));
+    assert!(fs::read_to_string(home.join("runtime.log"))
+        .unwrap()
+        .contains("microsoft/onnxruntime/releases/download/v1.23.2/"));
+    assert!(!bin.join(library).exists());
+}
+
+#[test]
+fn quipu_search_respects_project_precedence_and_custom_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let run = || {
+        let mut c = command(home, &bin);
+        c.env_remove("QUIPU_SERVER").arg("apply");
+        c
+    };
+    let config = home.join(".bobbin/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    for body in [
+        "[quipu.embedding]\nauto_embed = false",
+        "[quipu.search]\nmode = 'keyword'",
+    ] {
+        fs::write(&config, body).unwrap();
+        run().assert().success();
+        assert_eq!(fs::read_to_string(&config).unwrap(), body);
+        assert!(!home.join("search.log").exists());
+    }
+    fs::write(&config, "[quipu.embedding]\nmodel_path = 'one'").unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("set both"));
+    let body = r#"[quipu.embedding]
+model_path = "custom.onnx"
+tokenizer_path = "custom.json"
+[quipu.search]
+hybrid = false
+"#;
+    fs::write(&config, body).unwrap();
+    run()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("custom.onnx"));
+    for file in ["custom.onnx", "custom.json"] {
+        fs::write(home.join(file), "fixture").unwrap();
+    }
+    run()
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("preserving search overrides"));
+    assert_eq!(
+        fs::read_to_string(home.join("search.log")).unwrap(),
+        "doctor search\n"
+    );
+    assert_eq!(fs::read_to_string(config).unwrap(), body);
+}
+
+#[test]
+fn quipu_search_download_requires_a_local_plan_with_model_setup_enabled() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(home, &bin);
+    command(home, &bin)
+        .args(["plan", "--profile", "kg"])
+        .assert()
+        .success();
+    let path = home.join("caboodle-plan.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    let setting = "install_default_model = true";
+    assert!(original.contains(setting));
+    command(home, &bin).arg("apply").assert().success();
+    command(home, &bin)
+        .env_remove("QUIPU_SERVER")
+        .args(["apply", "--skip-install"])
+        .assert()
+        .success();
+    for replacement in ["install_default_model = false", ""] {
+        fs::write(&path, original.replace(setting, replacement)).unwrap();
+        command(home, &bin)
+            .env_remove("QUIPU_SERVER")
+            .arg("apply")
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("default model setup skipped"));
+    }
+    assert!(!home.join("search.log").exists());
+}
+
+/// `tambo verify` on a host where st manages the hooks and Claude is installed,
+/// with a stub `yupana hooks status` that prints `lines` and exits with `code`.
+fn verify_with_hook_status(codex: bool, lines: &str, code: i32) -> assert_cmd::assert::Assert {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root.path(), &bin);
+    fake_tool(&bin, "claude", "exit 0");
+    if codex {
+        fake_tool(&bin, "codex", "exit 0");
+    }
+    // One healthy Claude item per shipped bundle, so Yupana has exactly one.
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "${1:-}" = --version ]; then echo 'st 0.4.0 (test)'; exit 0; fi
+[ "$*" = 'ops hooks check --json' ] || exit 2
+printf '{"schema":"st.hook-check/1","store_error":null,"registry_errors":[],"items":['
+sep=''
+while read -r name version; do
+  printf '%s{"bundle":"%s","version":"%s","harness":"claude","configured":"ok","live":"ok","firing":"ok"}' "$sep" "$name" "$version"
+  sep=','
+done < "$(dirname "$0")/st-versions.log"
+echo ']}'"#,
+    );
+    fs::write(bin.join("hook-status.txt"), lines).unwrap();
+    fs::rename(bin.join("yupana"), bin.join("yupana-base")).unwrap();
+    fake_tool(
+        &bin,
+        "yupana",
+        &format!(
+            r#"
+case "$*" in
+  *'hooks status') cat "$(dirname "$0")/hook-status.txt"; exit {code};;
+esac
+exec "$(dirname "$0")/yupana-base" "$@""#
+        ),
+    );
+    // The harnesses of the machine that runs this test must stay invisible.
+    let path = std::env::join_paths(
+        std::iter::once(bin.clone()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .filter(|dir| !dir.join("claude").exists() && !dir.join("codex").exists()),
+        ),
+    )
+    .unwrap();
+    command(root.path(), &bin)
+        .args(["plan", "--profile", "code-intel"])
+        .assert()
+        .success();
+    command_named(root.path(), &bin, "tambo")
+        .env("PATH", path)
+        .arg("verify")
+        .assert()
+}
+
+const CLAUDE_ONLY_HOOKS: &str =
+    "claude: 1 hook item(s) via st; configured ok 1, live ok 1, firing ok 1, silent 0\n\
+codex: 0 hook item(s) via st; configured ok 0, live ok 0, firing ok 0, silent 0\n";
+
+#[test]
+fn verify_skips_an_absent_harness_when_yupana_exits_1_for_its_zero_items() {
+    verify_with_hook_status(false, CLAUDE_ONLY_HOOKS, 1)
+        .success()
+        .stdout(predicate::str::contains(
+            "both rule-test directions verified",
+        ));
+}
+
+#[test]
+fn verify_names_the_zero_items_of_a_present_harness() {
+    verify_with_hook_status(true, CLAUDE_ONLY_HOOKS, 1)
+        .failure()
+        .stderr(predicate::str::contains(
+            "codex is present with 0 yupana hook items",
+        ));
+}
+
+#[test]
+fn verify_still_refuses_unreadable_hook_status_and_other_exit_codes() {
+    for lines in ["", "yupana: cannot read the hook registry\n"] {
+        verify_with_hook_status(false, lines, 1)
+            .failure()
+            .stderr(predicate::str::contains("Yupana hook status is UNKNOWN"));
+    }
+    for code in [2, 101] {
+        verify_with_hook_status(false, CLAUDE_ONLY_HOOKS, code)
+            .failure()
+            .stderr(predicate::str::contains("Yupana hook read-back failed"));
     }
 }

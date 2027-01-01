@@ -9,6 +9,7 @@ const ORIGINAL: &str = "# local preferences\n";
 
 enum Change {
     Append,
+    Delete,
     TightenPermissions,
 }
 
@@ -20,6 +21,11 @@ fn refuses_concurrent_edit_and_retries_with_updated_config() {
 #[test]
 fn refuses_concurrent_creation_and_retries_with_new_config() {
     check_concurrent_change(None, Change::Append);
+}
+
+#[test]
+fn refuses_concurrent_deletion_and_retries_with_replacement_config() {
+    check_concurrent_change(Some(ORIGINAL), Change::Delete);
 }
 
 #[test]
@@ -48,7 +54,9 @@ fn check_concurrent_change(original: Option<&str>, change: Change) {
 test "$1" = --root
 test "$3 $4 $5 $6" = "--registry files roles --check"
 test -f "$2/shantytown.toml"
-if [ -n "$TIGHTEN" ]; then
+if [ -n "$DELETE" ]; then
+    command -p rm store/shantytown.toml
+elif [ -n "$TIGHTEN" ]; then
     command -p chmod 0600 store/shantytown.toml
 elif [ -n "$EDIT" ]; then
     umask 027
@@ -83,6 +91,11 @@ fi"#,
             competing.push_str(edit);
             0o640
         }
+        Change::Delete => {
+            cmd.env("DELETE", "1");
+            competing = edit.to_owned();
+            0o640
+        }
         Change::TightenPermissions => {
             cmd.env("TIGHTEN", "1");
             0o600
@@ -98,10 +111,17 @@ fi"#,
     cmd.assert()
         .failure()
         .stderr(contains("Shantytown configuration changed during setup"));
-    assert_eq!(fs::read(&config).unwrap(), competing.as_bytes());
+    if matches!(change, Change::Delete) {
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 0);
+        fs::write(&config, &competing).unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(expected_mode)).unwrap();
+    } else {
+        assert_eq!(fs::read(&config).unwrap(), competing.as_bytes());
+    }
     assert_clean();
 
     cmd.env_remove("EDIT")
+        .env_remove("DELETE")
         .env_remove("TIGHTEN")
         .assert()
         .success();

@@ -316,13 +316,20 @@ fn verify_socket(setup: &ShantytownSetup, install: bool) -> Result<()> {
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .output();
-    if sessions.is_ok_and(|o| o.status.success() && !o.stdout.is_empty()) {
-        println!("shantytown: tmux sessions visible; confirm the intended pane with st --root <store> attach --no-start <agent>");
-    } else {
-        println!(
+    match sessions.ok().filter(|output| output.status.success()) {
+        Some(output) if output.stdout.is_empty() => {
+            println!(
+                "shantytown: session readiness unverified; tmux listed no sessions on socket {}",
+                setup.socket
+            );
+        }
+        Some(_) => {
+            println!("shantytown: tmux sessions visible; confirm the intended pane with st --root <store> attach --no-start <agent>");
+        }
+        None => println!(
             "shantytown: session readiness unverified; check tmux -L {} list-sessions",
             setup.socket
-        );
+        ),
     }
     Ok(())
 }

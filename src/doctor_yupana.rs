@@ -9,6 +9,7 @@
 //!
 //! Output it cannot read is UNKNOWN (a `warn` line that says so), never healthy.
 
+use std::cell::LazyCell;
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
@@ -45,18 +46,176 @@ pub(super) struct HarnessHooks {
     pub counts: Option<(u64, u64, u64)>,
 }
 
-fn number_before(text: &str, marker: &str) -> Option<u64> {
-    let head = text.split(marker).next()?;
-    head.split_whitespace().last()?.parse().ok()
+type Report = Result<Value, String>;
+
+/// st's hook check, read at most once and only when a harness registers via st.
+pub(super) struct HookCheck<'a>(LazyCell<Report, Box<dyn FnOnce() -> Report + 'a>>);
+
+impl<'a> HookCheck<'a> {
+    pub(super) fn new(read: impl FnOnce() -> anyhow::Result<Value> + 'a) -> Self {
+        Self(LazyCell::new(Box::new(move || {
+            read().map_err(|error| format!("{error:#}"))
+        })))
+    }
 }
 
-fn number_after(text: &str, marker: &str) -> Option<u64> {
-    let (_, tail) = text.split_once(marker)?;
-    tail.trim_start()
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
+/// What the hook evidence says about one present harness.
+pub(super) enum Coverage {
+    /// Nothing is broken and at least one hook is live. The text separates
+    /// hooks proven firing from hooks nobody checked.
+    Covered(String),
+    /// Configured, with no live hook because st proves the harness is not in use.
+    Inactive(String),
+    /// A named defect.
+    Incomplete(String),
+    /// The evidence cannot be read or does not add up.
+    Unknown(String),
+}
+
+/// The one rule doctor and verify share for a present harness.
+pub(super) fn coverage(hooks: &[HarnessHooks], name: &str, check: &HookCheck) -> Coverage {
+    let Some(hook) = hooks.iter().find(|hook| hook.harness == name) else {
+        return Coverage::Unknown("present harness missing from hook status".into());
+    };
+    let items = hook.items;
+    if items == 0 {
+        return Coverage::Incomplete(format!("{name} is present with 0 yupana hook items; it runs unguarded. Install them with `yupana hooks install --harness {name}`"));
+    }
+    match (hook.expected, hook.counts) {
+        (Some(want), None) if items == want => Coverage::Covered(format!("{items} hook item(s)")),
+        (Some(want), None) => Coverage::Incomplete(format!("{items} of {want} hook item(s)")),
+        (None, Some((configured, ..))) => match &*check.0 {
+            Ok(report) => st_coverage(report, name, items, configured),
+            Err(error) => Coverage::Unknown(format!("st hook check is unreadable: {error}")),
+        },
+        _ => Coverage::Unknown("hook status has no usable counts".into()),
+    }
+}
+
+/// Judge every Yupana item of one harness in a `st.hook-check/1` report.
+///
+/// `items` and `configured` come from Yupana's own line and must match. Its live
+/// and firing counts are not compared: the two reads happen at different moments.
+fn st_coverage(report: &Value, name: &str, items: u64, configured: u64) -> Coverage {
+    if report["schema"] != "st.hook-check/1"
+        || report.get("store_error") != Some(&Value::Null)
+        || !report["registry_errors"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        return Coverage::Unknown(
+            "st hook check has a wrong schema, a store error or a registry error".into(),
+        );
+    }
+    let Some(entries) = report["items"].as_array() else {
+        return Coverage::Unknown("st hook check has no item list".into());
+    };
+    let harness: Vec<_> = entries.iter().filter(|i| i["harness"] == name).collect();
+    let (mut total, mut configured_ok, mut live_ok, mut proven) = (0u64, 0u64, 0u64, 0u64);
+    let (mut unchecked, mut capture_off, mut unconfigured) = (0u64, 0u64, 0u64);
+    let (mut stale, mut silent, mut idle, mut unknown) = (0u64, 0u64, 0u64, 0u64);
+    for item in harness.iter().filter(|i| i["bundle"] == "yupana") {
+        let state = |key: &str| item[key].as_str().unwrap_or_default();
+        let (live, firing) = (state("live"), state("firing"));
+        total += 1;
+        let configured_known = match state("configured") {
+            "ok" => {
+                configured_ok += 1;
+                true
+            }
+            "missing" | "unsupported" | "duplicate" | "unreadable" => {
+                unconfigured += 1;
+                true
+            }
+            _ => false,
+        };
+        live_ok += u64::from(live == "ok");
+        stale += u64::from(live == "stale");
+        silent += u64::from(firing == "silent");
+        let states_known = match (live, firing) {
+            ("ok", "ok") => {
+                proven += 1;
+                true
+            }
+            ("ok", "capture-off") => {
+                capture_off += 1;
+                true
+            }
+            ("ok" | "not-checked", "not-checked") => {
+                unchecked += 1;
+                true
+            }
+            ("not-in-use", "not-in-use") => {
+                idle += 1;
+                true
+            }
+            // Counted above.
+            ("ok", "silent") | ("stale", "not-checked" | "not-in-use") => true,
+            // "unknown", a word this code does not know, or a combination st
+            // does not define: firing is only judged for a live hook.
+            _ => false,
+        };
+        unknown += u64::from(!(configured_known && states_known));
+    }
+    if total != items {
+        return Coverage::Unknown(format!(
+            "yupana reports {items} hook item(s) and st reports {total}"
+        ));
+    }
+    let counts = format!(
+        "{items} hook item(s) (configured {configured_ok}, live {live_ok}, firing {proven})"
+    );
+    if unconfigured + stale + silent > 0 {
+        let advice = match stale {
+            0 => "",
+            _ => "; for the stale ones, relaunch the sessions that were started before the hook change",
+        };
+        return Coverage::Incomplete(format!(
+            "{counts}: {unconfigured} not configured, {stale} stale, {silent} silent, {unknown} unknown{advice}"
+        ));
+    }
+    if unknown > 0 {
+        return Coverage::Unknown(format!(
+            "{counts}: {unknown} item(s) in an unknown or unrecognised state"
+        ));
+    }
+    if configured != configured_ok {
+        return Coverage::Unknown(format!(
+            "{counts}, but yupana reports {configured} configured"
+        ));
+    }
+    if live_ok > 0 && idle > 0 {
+        return Coverage::Unknown(format!(
+            "{counts}: st reports {name} both live and not in use"
+        ));
+    }
+    if live_ok > 0 {
+        let off = match capture_off {
+            0 => String::new(),
+            n => format!(", {n} capture off (runs but stores nothing)"),
+        };
+        return Coverage::Covered(format!(
+            "{counts}: {proven} proven firing, {unchecked} not checked{off}"
+        ));
+    }
+    // Only st's explicit harness-wide verdict proves inactivity. A file with no
+    // observed carriers ("not-checked") can also mean unreadable session data.
+    if harness.iter().all(|i| i["live"] == "not-in-use") {
+        Coverage::Inactive(format!(
+            "{counts}: no live hooks; st reports {name} is not in use on this host"
+        ))
+    } else {
+        Coverage::Incomplete(format!(
+            "{counts}: no live hooks and st did not prove inactivity"
+        ))
+    }
+}
+
+fn count(value: &str) -> Option<u64> {
+    if !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
 }
 
 /// Parse `yupana hooks status`. Two shapes exist (yupana 0.19):
@@ -67,31 +226,44 @@ pub(super) fn parse_hooks_status(text: &str) -> Option<Vec<HarnessHooks>> {
     let mut harnesses = Vec::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let (harness, rest) = line.split_once(": ")?;
-        if harness.is_empty() || harness.contains(' ') {
+        if harness.is_empty()
+            || harness.contains(char::is_whitespace)
+            || harnesses
+                .iter()
+                .any(|h: &HarnessHooks| h.harness == harness)
+        {
             return None;
         }
-        let entry = if rest.contains("hook item(s)") {
-            let counts = match (
-                number_after(rest, "configured ok"),
-                number_after(rest, "live ok"),
-                number_after(rest, "firing ok"),
-            ) {
-                (Some(c), Some(l), Some(f)) => Some((c, l, f)),
-                _ => None,
+        let entry = if let Some((total, details)) = rest.split_once(" hook item(s) via st;") {
+            let items = count(total)?;
+            let mut fields = details.split(',').map(str::trim);
+            let configured = count(fields.next()?.strip_prefix("configured ok ")?)?;
+            let live = count(fields.next()?.strip_prefix("live ok ")?)?;
+            let firing = count(fields.next()?.strip_prefix("firing ok ")?)?;
+            let silent = match fields.next() {
+                Some(silent) => count(silent.strip_prefix("silent ")?)?,
+                None => 0,
             };
+            // Firing and silent are mutually exclusive states of live hooks.
+            if fields.next().is_some()
+                || configured > items
+                || live > items
+                || firing.checked_add(silent)? > live
+            {
+                return None;
+            }
             HarnessHooks {
                 harness: harness.to_owned(),
-                items: number_before(rest, "hook item(s)")?,
+                items,
                 expected: None,
-                counts,
+                counts: Some((configured, live, firing)),
             }
-        } else if rest.contains("yupana hook(s)") {
-            let fraction = rest.split_whitespace().next()?;
+        } else if let Some((fraction, _)) = rest.split_once(" yupana hook(s)") {
             let (have, want) = fraction.split_once('/')?;
             HarnessHooks {
                 harness: harness.to_owned(),
-                items: have.parse().ok()?,
-                expected: Some(want.parse().ok()?),
+                items: count(have)?,
+                expected: Some(count(want)?),
                 counts: None,
             }
         } else {
@@ -113,6 +285,7 @@ pub(super) fn guard_findings(
     status: &str,
     hooks: Option<&str>,
     present: &dyn Fn(&str) -> bool,
+    check: &HookCheck,
 ) -> Vec<Finding> {
     let label = |name: &str| match name {
         "" => "yupana guard".to_owned(),
@@ -224,55 +397,34 @@ pub(super) fn guard_findings(
             "`yupana hooks status` output not understood",
         )),
         Some(Some(harnesses)) => {
-            for name in ["claude", "codex"] {
-                if present(name) && !harnesses.iter().any(|h| h.harness == name) {
-                    findings.push(unknown(
-                        &format!("{subject} hooks {name}"),
-                        "present harness missing from hook status",
-                    ));
+            let mut names = vec!["claude", "codex"];
+            for hook in &harnesses {
+                if !names.contains(&hook.harness.as_str()) {
+                    names.push(&hook.harness);
                 }
             }
-            for hooks in harnesses {
-                let name = &hooks.harness;
-                let counts = hooks.counts.map_or(String::new(), |(c, l, f)| {
-                    format!(" (configured {c}, live {l}, firing {f})")
-                });
-                let finding = if !present(name) {
-                    Finding::new(
-                        Level::Ok,
-                        format!("{subject} hooks {name}"),
-                        format!(
-                            "{} hook item(s){counts}; {name} is not on PATH",
-                            hooks.items
+            for name in names {
+                let subject = format!("{subject} hooks {name}");
+                if present(name) {
+                    findings.push(match coverage(&harnesses, name, check) {
+                        Coverage::Covered(detail) => Finding::new(Level::Ok, subject, detail),
+                        Coverage::Inactive(detail) | Coverage::Incomplete(detail) => Finding::new(
+                            Level::Warn,
+                            subject,
+                            format!("incomplete hook coverage: {detail}"),
                         ),
-                    )
-                } else if hooks.items == 0 {
-                    Finding::new(
-                        Level::Warn,
-                        format!("{subject} hooks {name}"),
-                        format!("{name} is present with 0 yupana hook items; it runs unguarded. Install them with `yupana hooks install --harness {name}`"),
-                    )
-                } else if hooks.expected.is_some_and(|want| hooks.items < want)
-                    || hooks
-                        .counts
-                        .is_some_and(|(c, l, f)| c == 0 || l == 0 || f == 0)
-                {
-                    Finding::new(
-                        Level::Warn,
-                        format!("{subject} hooks {name}"),
-                        format!(
-                            "incomplete hook coverage: {} hook item(s){counts}",
-                            hooks.items
-                        ),
-                    )
-                } else {
-                    Finding::new(
+                        Coverage::Unknown(why) => unknown(&subject, &why),
+                    });
+                } else if let Some(hook) = harnesses.iter().find(|h| h.harness == name) {
+                    let counts = hook.counts.map_or(String::new(), |(c, l, f)| {
+                        format!(" (configured {c}, live {l}, firing {f})")
+                    });
+                    findings.push(Finding::new(
                         Level::Ok,
-                        format!("{subject} hooks {name}"),
-                        format!("{} hook item(s){counts}", hooks.items),
-                    )
-                };
-                findings.push(finding);
+                        subject,
+                        format!("{} hook item(s){counts}; {name} is not on PATH", hook.items),
+                    ));
+                }
             }
         }
     }
@@ -287,7 +439,7 @@ fn unknown(subject: &str, why: &str) -> Finding {
     )
 }
 
-fn run(args: &[&str], tenant: Option<&str>) -> Option<String> {
+fn run(args: &[&str], tenant: Option<&str>, accepted: &[i32]) -> Option<String> {
     let mut command = Command::new("yupana");
     command
         .args(args)
@@ -297,8 +449,8 @@ fn run(args: &[&str], tenant: Option<&str>) -> Option<String> {
         command.args(["--tenant", tenant]);
     }
     let out = command.output().ok()?;
-    out.status
-        .success()
+    accepted
+        .contains(&out.status.code()?)
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -308,11 +460,12 @@ pub(super) fn check(path: Option<&std::ffi::OsStr>) -> Vec<Finding> {
         return vec![unknown("yupana guard", "yupana is not on PATH")];
     }
     let present = |harness: &str| !crate::adapter::which_all(harness, path).is_empty();
+    let check = HookCheck::new(super::read_hook_check);
     tenants_from_env(std::env::var("TAMBO_YUPANA_TENANTS").ok().as_deref())
         .into_iter()
         .flat_map(|tenant| {
             let tenant = tenant.as_deref();
-            match run(&["status", "--json"], tenant) {
+            match run(&["status", "--json"], tenant, &[0]) {
                 None => vec![unknown(
                     &format!(
                         "yupana guard{}",
@@ -321,8 +474,10 @@ pub(super) fn check(path: Option<&std::ffi::OsStr>) -> Vec<Finding> {
                     "`yupana status --json` failed",
                 )],
                 Some(status) => {
-                    let hooks = run(&["hooks", "status"], tenant);
-                    guard_findings(tenant, &status, hooks.as_deref(), &present)
+                    // Exit 1 is how yupana reports zero or unconfigured items;
+                    // its lines still carry the counts.
+                    let hooks = run(&["hooks", "status"], tenant, &[0, 1]);
+                    guard_findings(tenant, &status, hooks.as_deref(), &present, &check)
                 }
             }
         })
