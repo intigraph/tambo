@@ -6062,3 +6062,96 @@ fn quipu_search_download_requires_a_local_plan_with_model_setup_enabled() {
     }
     assert!(!home.join("search.log").exists());
 }
+
+/// `tambo verify` on a host where st manages the hooks and Claude is installed,
+/// with a stub `yupana hooks status` that prints `lines` and exits with `code`.
+fn verify_with_hook_status(codex: bool, lines: &str, code: i32) -> assert_cmd::assert::Assert {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    install_fakes(root.path(), &bin);
+    fake_tool(&bin, "claude", "exit 0");
+    if codex {
+        fake_tool(&bin, "codex", "exit 0");
+    }
+    // One healthy Claude item per shipped bundle, so Yupana has exactly one.
+    fake_tool(
+        &bin,
+        "st",
+        r#"
+if [ "${1:-}" = --version ]; then echo 'st 0.4.0 (test)'; exit 0; fi
+[ "$*" = 'ops hooks check --json' ] || exit 2
+printf '{"schema":"st.hook-check/1","store_error":null,"registry_errors":[],"items":['
+sep=''
+while read -r name version; do
+  printf '%s{"bundle":"%s","version":"%s","harness":"claude","configured":"ok","live":"ok","firing":"ok"}' "$sep" "$name" "$version"
+  sep=','
+done < "$(dirname "$0")/st-versions.log"
+echo ']}'"#,
+    );
+    fs::write(bin.join("hook-status.txt"), lines).unwrap();
+    fs::rename(bin.join("yupana"), bin.join("yupana-base")).unwrap();
+    fake_tool(
+        &bin,
+        "yupana",
+        &format!(
+            r#"
+case "$*" in
+  *'hooks status') cat "$(dirname "$0")/hook-status.txt"; exit {code};;
+esac
+exec "$(dirname "$0")/yupana-base" "$@""#
+        ),
+    );
+    // The harnesses of the machine that runs this test must stay invisible.
+    let path = std::env::join_paths(
+        std::iter::once(bin.clone()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .filter(|dir| !dir.join("claude").exists() && !dir.join("codex").exists()),
+        ),
+    )
+    .unwrap();
+    command(root.path(), &bin)
+        .args(["plan", "--profile", "code-intel"])
+        .assert()
+        .success();
+    command_named(root.path(), &bin, "tambo")
+        .env("PATH", path)
+        .arg("verify")
+        .assert()
+}
+
+const CLAUDE_ONLY_HOOKS: &str =
+    "claude: 1 hook item(s) via st; configured ok 1, live ok 1, firing ok 1, silent 0\n\
+codex: 0 hook item(s) via st; configured ok 0, live ok 0, firing ok 0, silent 0\n";
+
+#[test]
+fn verify_skips_an_absent_harness_when_yupana_exits_1_for_its_zero_items() {
+    verify_with_hook_status(false, CLAUDE_ONLY_HOOKS, 1)
+        .success()
+        .stdout(predicate::str::contains(
+            "both rule-test directions verified",
+        ));
+}
+
+#[test]
+fn verify_names_the_zero_items_of_a_present_harness() {
+    verify_with_hook_status(true, CLAUDE_ONLY_HOOKS, 1)
+        .failure()
+        .stderr(predicate::str::contains(
+            "codex is present with 0 yupana hook items",
+        ));
+}
+
+#[test]
+fn verify_still_refuses_unreadable_hook_status_and_other_exit_codes() {
+    for lines in ["", "yupana: cannot read the hook registry\n"] {
+        verify_with_hook_status(false, lines, 1)
+            .failure()
+            .stderr(predicate::str::contains("Yupana hook status is UNKNOWN"));
+    }
+    for code in [2, 101] {
+        verify_with_hook_status(false, CLAUDE_ONLY_HOOKS, code)
+            .failure()
+            .stderr(predicate::str::contains("Yupana hook read-back failed"));
+    }
+}
