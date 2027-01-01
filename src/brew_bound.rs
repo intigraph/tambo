@@ -38,6 +38,15 @@ pub const DEFAULT_BUDGET: Duration = Duration::from_secs(600);
 /// Bound for each link-repair step after a failure.
 pub const REPAIR_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How often a running step is checked for its exit.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How often a running step's descendants are recorded.
+const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Most process listings one kill takes, so the kill itself stays bounded.
+const MAX_KILL_LISTINGS: usize = 20;
+
 fn seconds(name: &str, default: Duration) -> Duration {
     std::env::var(name)
         .ok()
@@ -165,6 +174,30 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    run_with(
+        program,
+        args,
+        output,
+        timeout,
+        &mut process_table,
+        &std::thread::sleep,
+    )
+}
+
+/// `run_for` with its process listing and its pause between polls passed in,
+/// so a test can make either one slow or unreliable.
+fn run_with<I, S>(
+    program: &OsStr,
+    args: I,
+    output: Output,
+    timeout: Duration,
+    list: &mut dyn FnMut() -> Option<Vec<Row>>,
+    pause: &dyn Fn(Duration),
+) -> anyhow::Result<Result<Finished, TimedOut>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     use std::io::{Read, Seek};
     let mut command = Command::new(program);
     command
@@ -187,7 +220,7 @@ where
     // Descendants seen while the step runs, with their groups, so a process
     // whose parent exits before a timeout is still found (eph-review-07aef5).
     let mut known: Vec<Known> = Vec::new();
-    let mut polls: u32 = 0;
+    let mut sampled = start;
     loop {
         if let Some(status) = child.try_wait()? {
             let mut stdout = Vec::new();
@@ -198,7 +231,7 @@ where
             return Ok(Ok(Finished { status, stdout }));
         }
         if start.elapsed() >= timeout {
-            let killed = kill_tree(child.id(), &known);
+            let killed = kill_tree(child.id(), &known, list, &mut signal);
             let _ = child.wait();
             return Ok(Err(TimedOut {
                 elapsed: start.elapsed(),
@@ -206,11 +239,18 @@ where
                 budget_spent: false,
             }));
         }
-        polls += 1;
-        if polls % 10 == 0 {
-            remember_descendants(child.id(), &process_table(), &mut known);
+        // By the clock, not by counting polls: on a loaded host each pause
+        // overruns, and a counted interval stretched past a short-lived
+        // parent, whose child was then never seen.
+        if sampled.elapsed() >= SAMPLE_INTERVAL {
+            sampled = Instant::now();
+            // A failed listing says nothing about what exited, so it must not
+            // prune what is already known.
+            if let Some(table) = list() {
+                remember_descendants(child.id(), &table, &mut known);
+            }
         }
-        std::thread::sleep(Duration::from_millis(50));
+        pause(POLL_INTERVAL);
     }
 }
 
@@ -274,49 +314,71 @@ fn reparented(table: &[Row], known: &[Known]) -> Vec<u32> {
 /// start time at kill time, so a reused pid is not killed) and now has
 /// parent 1, or it shares the
 /// process group of a live descendant, other than Tambo's own group.
-fn kill_tree(root: u32, known: &[Known]) -> usize {
+///
+/// The tree is frozen before the kill. A process can still fork after a
+/// listing and before its own stop, so the listing is repeated until one taken
+/// after every stop shows nothing new.
+fn kill_tree(
+    root: u32,
+    known: &[Known],
+    list: &mut dyn FnMut() -> Option<Vec<Row>>,
+    send: &mut dyn FnMut(u32, libc::c_int),
+) -> usize {
     // SAFETY: getpgrp only reads this process's group id.
     let ours = u32::try_from(unsafe { libc::getpgrp() }).unwrap_or(0);
-    // Freeze the tree first so nothing forks a new child between the listing
-    // and the kill. A stopped process cannot fork.
-    let mut seen = Vec::new();
-    let mut frontier = vec![root];
-    loop {
-        let table = process_table();
-        while let Some(pid) = frontier.pop() {
-            if seen.contains(&pid) {
-                continue;
-            }
-            signal(pid, libc::SIGSTOP);
-            seen.push(pid);
-            frontier.extend(children_of(&table, pid));
+    send(root, libc::SIGSTOP);
+    let mut seen = vec![root];
+    for _ in 0..MAX_KILL_LISTINGS {
+        // A failed listing is not an empty one: list again.
+        let Some(table) = list() else { continue };
+        let found = unseen(&table, &seen, known, ours);
+        if found.is_empty() {
+            break;
         }
-        // Earlier descendants, now reparented to init.
-        frontier.extend(
-            reparented(&table, known)
-                .into_iter()
-                .filter(|pid| !seen.contains(pid)),
-        );
-        // Processes in a descendant's own group that are not yet seen.
+        for pid in found {
+            send(pid, libc::SIGSTOP);
+            seen.push(pid);
+        }
+    }
+    for pid in &seen {
+        send(*pid, libc::SIGKILL);
+    }
+    seen.len()
+}
+
+/// Everything in `table` that belongs to the tree of `seen` and is not in it
+/// yet: descendants, known processes now reparented to init, and members of a
+/// descendant's own group.
+fn unseen(table: &[Row], seen: &[u32], known: &[Known], ours: u32) -> Vec<u32> {
+    let mut tree = seen.to_vec();
+    let mut frontier = seen.to_vec();
+    frontier.extend(reparented(table, known));
+    loop {
+        while let Some(pid) = frontier.pop() {
+            if !tree.contains(&pid) {
+                tree.push(pid);
+            }
+            frontier.extend(
+                children_of(table, pid)
+                    .into_iter()
+                    .filter(|child| !tree.contains(child)),
+            );
+        }
         let groups: Vec<u32> = table
             .iter()
-            .filter(|row| seen.contains(&row.pid) && row.pgid != ours)
+            .filter(|row| tree.contains(&row.pid) && row.pgid != ours)
             .map(|row| row.pgid)
             .collect();
         frontier.extend(
             table
                 .iter()
-                .filter(|row| groups.contains(&row.pgid) && !seen.contains(&row.pid))
+                .filter(|row| groups.contains(&row.pgid) && !tree.contains(&row.pid))
                 .map(|row| row.pid),
         );
         if frontier.is_empty() {
-            break;
+            return tree.split_off(seen.len());
         }
     }
-    for pid in &seen {
-        signal(*pid, libc::SIGKILL);
-    }
-    seen.len()
 }
 
 fn signal(pid: u32, sig: libc::c_int) {
@@ -337,15 +399,18 @@ struct Row {
 }
 
 /// Every process with its parent and group, from `ps` (portable across macOS
-/// and Linux; `/proc` is absent on the Mac).
-fn process_table() -> Vec<Row> {
-    let Ok(out) = Command::new("/bin/ps")
+/// and Linux; `/proc` is absent on the Mac). `None` when `ps` did not run,
+/// failed or listed nothing: that is no observation, not an empty host.
+fn process_table() -> Option<Vec<Row>> {
+    let out = Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,ppid=,pgid=,lstart="])
         .output()
-    else {
-        return Vec::new();
-    };
-    parse_table(&String::from_utf8_lossy(&out.stdout))
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let table = parse_table(&String::from_utf8_lossy(&out.stdout));
+    (!table.is_empty()).then_some(table)
 }
 
 fn parse_table(listing: &str) -> Vec<Row> {
@@ -420,42 +485,214 @@ mod tests {
         assert!(known.is_empty());
     }
 
-    #[test]
-    fn a_reparented_descendant_in_a_child_group_is_killed() {
-        // eph-review-07aef5: the parent of an own-group process exits first,
-        // so the process is reparented to init and is nobody's child.
+    /// Run a step whose middle process starts its own group, forks a sleeper
+    /// into it, records it and exits after `parent_secs`; the outer shell then
+    /// hangs until the timeout. Returns the sleeper, now an orphan, and the
+    /// timeout. `list` also gets the sleeper's pid once it is recorded.
+    fn time_out_with_an_orphan(
+        parent_secs: u32,
+        timeout: Duration,
+        list: &mut dyn FnMut(Option<u32>) -> Option<Vec<Row>>,
+        pause: &dyn Fn(Duration),
+    ) -> (u32, TimedOut) {
         let dir = tempfile::tempdir().unwrap();
         let pidfile = dir.path().join("orphan.pid");
-        // The middle process starts its own group, forks a sleeper into it,
-        // records it and exits after 1s; the outer shell then hangs.
+        let recorded = || {
+            std::fs::read_to_string(&pidfile)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<u32>().ok())
+        };
         let script = format!(
             "perl -e 'setpgrp(0,0); my $p = fork(); if ($p == 0) {{ exec \"sleep\", \"300\" }} \
-             open(F, \">\", \"{}\"); print F $p; close F; sleep 1; exit 0'; sleep 300",
+             open(F, \">\", \"{}\"); print F $p; close F; sleep {parent_secs}; exit 0'; sleep 300",
             pidfile.display()
         );
-        let timed_out = run_for(
+        let timed_out = run_with(
             OsStr::new("/bin/sh"),
             ["-c", &script],
             Output::Inherit,
-            Duration::from_secs(3),
+            timeout,
+            &mut || list(recorded()),
+            pause,
         )
         .unwrap()
         .unwrap_err();
-        let orphan: libc::pid_t = std::fs::read_to_string(&pidfile)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        (recorded().unwrap(), timed_out)
+    }
+
+    fn assert_gone(orphan: u32, timed_out: &TimedOut) {
+        let pid = libc::pid_t::try_from(orphan).unwrap();
         let mut alive = true;
         for _ in 0..40 {
             // SAFETY: signal 0 only probes for existence.
-            alive = unsafe { libc::kill(orphan, 0) } == 0;
+            alive = unsafe { libc::kill(pid, 0) } == 0;
             if !alive {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(!alive, "reparented orphan survived: {timed_out}");
+        // Parent and group tell a missed process from one that was signalled
+        // and is only waiting to be reaped.
+        let row = process_table()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|row| row.pid == orphan)
+            .map(|row| format!("ppid {} pgid {} start {}", row.ppid, row.pgid, row.start));
+        if alive {
+            // A failure must not leave the fixture's own sleeper behind.
+            signal(orphan, libc::SIGKILL);
+        }
+        assert!(
+            !alive,
+            "reparented orphan {orphan} survived: {timed_out}; now {row:?}"
+        );
+    }
+
+    #[test]
+    fn a_reparented_descendant_in_a_child_group_is_killed() {
+        // eph-review-07aef5: the parent of an own-group process exits first,
+        // so the process is reparented to init and is nobody's child.
+        let (orphan, timed_out) = time_out_with_an_orphan(
+            1,
+            Duration::from_secs(3),
+            &mut |_| process_table(),
+            &std::thread::sleep,
+        );
+        assert_gone(orphan, &timed_out);
+    }
+
+    #[test]
+    fn a_reparented_descendant_is_killed_when_every_pause_overruns() {
+        // A loaded host: each 50ms pause takes 250ms, so ten of them outlast
+        // the 2s parent.
+        let (orphan, timed_out) = time_out_with_an_orphan(
+            2,
+            Duration::from_secs(4),
+            &mut |_| process_table(),
+            &|pause| std::thread::sleep(pause * 5),
+        );
+        assert_gone(orphan, &timed_out);
+    }
+
+    #[test]
+    fn a_reparented_descendant_is_killed_after_failed_listings() {
+        // Two listings fail once the orphan is reparented: too late to see it
+        // again as a descendant, so it must not be forgotten.
+        let mut failures = 0;
+        let (orphan, timed_out) = time_out_with_an_orphan(
+            1,
+            Duration::from_secs(4),
+            &mut |orphan| {
+                let table = process_table()?;
+                let reparented = table
+                    .iter()
+                    .any(|row| Some(row.pid) == orphan && row.ppid == 1);
+                if reparented && failures < 2 {
+                    failures += 1;
+                    return None;
+                }
+                Some(table)
+            },
+            &std::thread::sleep,
+        );
+        assert_eq!(failures, 2);
+        assert_gone(orphan, &timed_out);
+    }
+
+    #[test]
+    fn a_process_outside_the_step_survives_its_timeout() {
+        // Negative control: same parent, own group, not the step's descendant.
+        use std::os::unix::process::CommandExt;
+        let mut bystander = Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let (orphan, timed_out) = time_out_with_an_orphan(
+            1,
+            Duration::from_secs(3),
+            &mut |_| process_table(),
+            &std::thread::sleep,
+        );
+        let exited = bystander.try_wait().unwrap();
+        bystander.kill().unwrap();
+        bystander.wait().unwrap();
+        assert!(exited.is_none(), "an unrelated process was killed");
+        assert_gone(orphan, &timed_out);
+    }
+
+    /// A process listing as (pid, ppid, pgid); `None` is a failed one.
+    type Listing<'a> = Option<&'a [(u32, u32, u32)]>;
+
+    /// Kill the tree of pid 10 as the given listings show it, without touching
+    /// any real process. Returns the signals sent and the listings taken.
+    fn kill_listed(listings: &[Listing], known: &[Known]) -> (Vec<(u32, libc::c_int)>, usize) {
+        let mut sent = Vec::new();
+        let mut taken = 0;
+        let killed = kill_tree(
+            10,
+            known,
+            &mut || {
+                let listing = listings[taken.min(listings.len() - 1)];
+                taken += 1;
+                listing.map(|rows| {
+                    rows.iter()
+                        .map(|&(pid, ppid, pgid)| Row {
+                            pid,
+                            ppid,
+                            pgid,
+                            start: "x".into(),
+                        })
+                        .collect()
+                })
+            },
+            &mut |pid, sig| sent.push((pid, sig)),
+        );
+        assert_eq!(sent.len(), killed * 2, "{sent:?}");
+        // Nothing dies before the whole tree is frozen.
+        assert!(sent[..killed].iter().all(|(_, sig)| *sig == libc::SIGSTOP));
+        assert!(sent[killed..].iter().all(|(_, sig)| *sig == libc::SIGKILL));
+        sent.truncate(killed);
+        (sent, taken)
+    }
+
+    fn stopped(pids: &[u32]) -> Vec<(u32, libc::c_int)> {
+        pids.iter().map(|pid| (*pid, libc::SIGSTOP)).collect()
+    }
+
+    #[test]
+    fn a_child_forked_just_before_its_parent_is_stopped_is_killed() {
+        // SAFETY: getpgrp only reads this process's group id.
+        let ours = u32::try_from(unsafe { libc::getpgrp() }).unwrap();
+        // 90 and 91 never belong to the step: another group under init, and a
+        // process of Tambo's own group. 91 appears only in the second listing.
+        let before = [(10, 9, ours), (11, 10, 11), (90, 1, 90)];
+        let after = [
+            (10, 9, ours),
+            (11, 10, 11),
+            (12, 11, 11),
+            (90, 1, 90),
+            (91, 1, ours),
+        ];
+        let (sent, taken) = kill_listed(&[Some(&before), Some(&after)], &[]);
+        assert_eq!(sent, stopped(&[10, 11, 12]));
+        assert_eq!(taken, 3);
+    }
+
+    #[test]
+    fn a_failed_listing_during_the_kill_is_taken_again() {
+        let known = [Known {
+            pid: 12,
+            pgid: 11,
+            start: "x".into(),
+        }];
+        let table = [(10, 9, 9), (12, 1, 11), (90, 1, 90)];
+        let (sent, _) = kill_listed(&[None, Some(&table)], &known);
+        assert_eq!(sent, stopped(&[10, 12]));
+        // Listings that never succeed still end, and still kill the step.
+        let (sent, taken) = kill_listed(&[None], &known);
+        assert_eq!(sent, stopped(&[10]));
+        assert_eq!(taken, MAX_KILL_LISTINGS);
     }
 
     #[test]
