@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.6](https://github.com/intigraph/tambo/compare/v0.20.5...v0.20.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **brew:** keep track of reparented descendants on a slow host ([#538](https://github.com/intigraph/tambo/issues/538)) ([a1a1ca0](https://github.com/intigraph/tambo/commit/a1a1ca08a318ef5c421981ebf9b738d95e22441d))
+
 ## [0.20.5](https://github.com/intigraph/tambo/compare/v0.20.4...v0.20.5) (2027-01-01)
 
 
