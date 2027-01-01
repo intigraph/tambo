@@ -621,12 +621,12 @@ mod tests {
         assert_gone(orphan, &timed_out);
     }
 
+    /// A process listing as (pid, ppid, pgid); `None` is a failed one.
+    type Listing<'a> = Option<&'a [(u32, u32, u32)]>;
+
     /// Kill the tree of pid 10 as the given listings show it, without touching
     /// any real process. Returns the signals sent and the listings taken.
-    fn kill_listed(
-        listings: &[Option<&[(u32, u32, u32)]>],
-        known: &[Known],
-    ) -> (Vec<(u32, libc::c_int)>, usize) {
+    fn kill_listed(listings: &[Listing], known: &[Known]) -> (Vec<(u32, libc::c_int)>, usize) {
         let mut sent = Vec::new();
         let mut taken = 0;
         let killed = kill_tree(
