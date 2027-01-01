@@ -201,13 +201,8 @@ def seal(freeze_record, inventory, root):
     return {"candidate_id": digest(DOMAIN + canonical(payload)), "payload": payload}
 
 
-def verify(candidate, root, signature, public_key, key_sha256):
-    fields(candidate, "candidate_id payload")
-    payload = candidate["payload"]
-    fields(payload, "schema experimental frozen build")
-    require(payload["schema"] == "release-candidate/v1" and payload["experimental"] is True,
-            "candidate must retain experimental channel")
-    require(candidate == seal(payload["frozen"], payload["build"], root), "candidate identity differs")
+def verify_detached(message_bytes, signature, public_key, key_sha256):
+    """Check one detached Ed25519 signature against a separately pinned key."""
     sha(key_sha256)
     require(digest(public_key.read_bytes()) == key_sha256, "untrusted signing identity")
     key_info = subprocess.run(["openssl", "pkey", "-pubin", "-in", str(public_key),
@@ -217,12 +212,22 @@ def verify(candidate, root, signature, public_key, key_sha256):
     # Existing publisher supplies the detached signature. No key minting/signing,
     # downloaded verifier, arbitrary command, or trust in a verified=true field.
     with tempfile.TemporaryDirectory(prefix="candidate-verify-") as directory:
-        message = Path(directory) / "candidate.json"
-        message.write_bytes(canonical(candidate))
+        message = Path(directory) / "message.json"
+        message.write_bytes(message_bytes)
         result = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey",
                                  str(public_key), "-rawin", "-in", str(message),
                                  "-sigfile", str(signature)], capture_output=True, check=False)
         require(result.returncode == 0, "detached signature verification refused")
+
+
+def verify(candidate, root, signature, public_key, key_sha256):
+    fields(candidate, "candidate_id payload")
+    payload = candidate["payload"]
+    fields(payload, "schema experimental frozen build")
+    require(payload["schema"] == "release-candidate/v1" and payload["experimental"] is True,
+            "candidate must retain experimental channel")
+    require(candidate == seal(payload["frozen"], payload["build"], root), "candidate identity differs")
+    verify_detached(canonical(candidate), signature, public_key, key_sha256)
     return candidate["candidate_id"]
 
 

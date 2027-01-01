@@ -807,6 +807,12 @@
       },
       "reason": "Explicit command/library ABI, state/environment/configuration/provenance identity, workflow/archive identity or compatibility/negative-test control. Linux arm64 extends the existing tambo/caboodle compatibility contract: both aliases receive the same native archive and version smoke; platform-detection fixtures clear the legacy override to exercise actual uname selection."
     },
+    "scripts/test-linux-job-runtime-build.py": {
+      "reason": "Release archive fixture: the existing release gate requires both published executable names.",
+      "lines": {
+        "8f2012b5d9dae4e400399162d96a77848da6e6a811d0d55f13aebed183423514": 1
+      }
+    },
     "scripts/test-product-name.py": {
       "lines": {
         "3015d50d23a334a35fae896b9d561ff6d3a4a61e482eeab7740e26b53a901a75": 1,

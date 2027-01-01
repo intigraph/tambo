@@ -53,3 +53,23 @@ if [ "${TAMBO_EXPECT_JOB_RUNTIME:-0}" = 1 ]; then
     test "$actual" = "$pin"
     echo "pinned macOS job runtime release asset verified"
 fi
+
+# An independent review adds the Linux pins; a build never pins itself. Without
+# that file a Linux runtime refuses, whether or not this release expects one.
+linux_runtime=linux-x86_64-job-runtime.tar.gz
+if [ "${TAMBO_EXPECT_LINUX_JOB_RUNTIME:-0}" = 1 ] || [ -e "$directory/$linux_runtime" ]; then
+    reviewed=docs/operator-packets/linux-job-runtime/artifact.json
+    test -f "$reviewed" || {
+        printf '%s\n' "no independently reviewed Linux job runtime pins in $reviewed" >&2
+        exit 1
+    }
+    test -f "$directory/$linux_runtime" || {
+        printf '%s\n' "missing expected $linux_runtime" >&2
+        exit 1
+    }
+    test "$(awk '{print $2}' "$directory/$linux_runtime.sha256")" = "$linux_runtime"
+    (cd "$directory" && sha256sum -c "$linux_runtime.sha256")
+    pins=$(python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); print(p["archive_sha256"], p["manifest_sha256"])' "$reviewed")
+    python3 "$(dirname "$0")/verify-linux-job-runtime.py" archive "$directory/$linux_runtime" \
+        --archive-sha256 "${pins% *}" --manifest-sha256 "${pins#* }"
+fi
