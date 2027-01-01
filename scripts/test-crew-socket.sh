@@ -6,6 +6,8 @@ tambo=${1:?expected tambo path}
 st=${2:?expected st path}
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
+# The store refuses symlinked parents, such as /var on macOS.
+sandbox=$(cd "$sandbox" && pwd -P)
 store="$sandbox/example project/.shanty"
 mkdir -p "$sandbox/bin" "$store/crew"
 ln -s "$st" "$sandbox/bin/st"

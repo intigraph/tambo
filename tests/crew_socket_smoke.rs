@@ -1,6 +1,9 @@
 #![cfg(unix)]
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{
+    fs,
+    os::unix::fs::{symlink, PermissionsExt},
+};
 
 use assert_cmd::{assert::Assert, Command};
 use predicates::str::contains;
@@ -29,9 +32,12 @@ exec tmux -L "$socket" attach-session -t demo-pane
 
 fn smoke(st: &str) -> Assert {
     let temp = tempfile::tempdir().unwrap();
-    // A spaced TMPDIR also covers the sandbox, its HOME and its PATH.
+    // A spaced TMPDIR also covers the sandbox, its HOME and its PATH. Reach it
+    // through a symlink, as macOS does for its default temporary directory.
+    let physical = temp.path().join("physical tmp");
+    fs::create_dir(&physical).unwrap();
     let tmpdir = temp.path().join("spaced tmp");
-    fs::create_dir(&tmpdir).unwrap();
+    symlink(&physical, &tmpdir).unwrap();
     let exe = temp.path().join("st");
     fs::write(&exe, st).unwrap();
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();

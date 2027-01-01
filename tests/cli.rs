@@ -5413,7 +5413,7 @@ echo demo
 #[test]
 fn crew_combined_setup_protects_competing_project() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+    let root = &temp.path().canonicalize().unwrap();
     plan_combined_setup(root, None);
     let store = root.join("store");
     fs::write(
@@ -5441,7 +5441,7 @@ printf 'competitor' > "$HOME/store/.seeds/project-id""#,
 #[test]
 fn crew_combined_setup_rolls_back_staged_project_on_config_edit() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+    let root = &temp.path().canonicalize().unwrap();
     plan_combined_setup(root, Some("# keep\n"));
     let store = root.join("store");
     let config = store.join("shantytown.toml");
@@ -5486,7 +5486,8 @@ fn crew_combined_setup_rolls_back_staged_project_on_config_edit() {
 fn crew_socket_plan_apply_and_recovery() {
     use std::os::unix::fs::MetadataExt;
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+    // macOS temporary paths can start with /var, a symlink rejected by the store.
+    let root = &temp.path().canonicalize().unwrap();
     let original = "# keep\n[startup]\nmode = 'lite'\n";
     plan_combined_setup(root, Some(original));
     let bin = root.join("bin");
