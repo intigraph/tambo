@@ -29,6 +29,9 @@ members freeze the trusted client and native harnesses in the same protected
 tree. The host manifest and identity policy must pin these paths or separately
 delivered immutable executables; agent-writable installations cannot qualify.
 
+The [Linux x86_64 runtime](linux-job-runtime.md) document covers its build, its
+verification and the separate digests of the Tambo provisioner.
+
 Apply installs `/opt/shantytown-job-launcher` and the fixed
 `/usr/local/libexec/st-job-launcher`. It uses exclusive staging, root-owned
 normalized permissions, file/directory fsync and exact readback. A different

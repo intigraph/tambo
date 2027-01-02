@@ -340,7 +340,52 @@ jobs:
       - run: python3 scripts/test-e579-bounded-delivery.py
       - run: python3 scripts/test-macos-job-manifest-migration.py
       - run: python3 scripts/test-macos-job-runtime-build.py
+      - run: python3 scripts/test-linux-job-runtime-build.py
       - run: sh -n scripts/macos-controller-account-rollback.sh
+
+  linux-job-runtime:
+    name: Reproducible Linux x86_64 job runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch reviewed public inputs unprivileged
+        run: python3 scripts/fetch-linux-job-runtime-inputs.py --directory "$RUNNER_TEMP/job-inputs"
+      # The digests below come from this run. They prove that two builds agree
+      # and that the policy holds; they are not reviewed pins, and nothing here
+      # is uploaded, signed or published.
+      - name: Build twice and verify the second build against the first
+        shell: bash
+        run: |
+          set -euo pipefail
+          for build in one two; do
+            mkdir "$RUNNER_TEMP/$build"
+            python3 scripts/build-linux-job-runtime.py \
+              --python-archive "$RUNNER_TEMP/job-inputs/python.tar.gz" \
+              --shantytown-archive "$RUNNER_TEMP/job-inputs/shantytown.tar.gz" \
+              --output "$RUNNER_TEMP/$build/linux-x86_64-job-runtime" > "$RUNNER_TEMP/$build.json"
+          done
+          cmp "$RUNNER_TEMP/one.json" "$RUNNER_TEMP/two.json"
+          field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$RUNNER_TEMP/one.json" "$1"; }
+          python3 scripts/verify-linux-job-runtime.py archive "$RUNNER_TEMP/two/linux-x86_64-job-runtime.tar.gz" \
+            --archive-sha256 "$(field archive_sha256)" --manifest-sha256 "$(field manifest_sha256)"
+          python3 scripts/verify-linux-job-runtime.py directory "$RUNNER_TEMP/two/linux-x86_64-job-runtime" \
+            --manifest-sha256 "$(field manifest_sha256)" --native
+          echo "manifest=$(field manifest_sha256)" >> "$GITHUB_ENV"
+      - name: Check the native Tambo ELF against the provisioner policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin tambo
+          tar -czf "$RUNNER_TEMP/tambo.tar.gz" -C target/debug tambo
+          sha() { sha256sum "$1" | awk '{print $1}'; }
+          python3 scripts/verify-linux-job-runtime.py provisioner "$RUNNER_TEMP/tambo.tar.gz" \
+            --archive-sha256 "$(sha "$RUNNER_TEMP/tambo.tar.gz")" --provisioner-sha256 "$(sha target/debug/tambo)" \
+            --output "$RUNNER_TEMP/provisioner"
+          "$RUNNER_TEMP/provisioner" job-runtime --directory "$RUNNER_TEMP/two/linux-x86_64-job-runtime" \
+            --manifest-sha256 "$manifest"
 
   macos-job-runtime:
     name: Pinned macOS arm64 job runtime

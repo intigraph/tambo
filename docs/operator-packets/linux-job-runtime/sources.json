@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "platform": "linux",
+  "architecture": "x86_64",
+  "python": {
+    "version": "3.12.16",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-unknown-linux-gnu-install_only.tar.gz",
+    "sha256": "6a79e922e50006b601f29e688407659da1c2b86ebcd4e9c7254cf234be8b89de"
+  },
+  "shantytown": {
+    "version": "0.75.0",
+    "commit": "55ccc3e1855d5a0892de0924ff02c45adb819335",
+    "url": "https://codeload.github.com/intigraph/shantytown/tar.gz/55ccc3e1855d5a0892de0924ff02c45adb819335",
+    "sha256": "8b7eafee0ae0587fa6cf6542969c02f384b37ea375334ce1af5a49cdd946f615"
+  },
+  "system_abi": {
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "runtime": {
+      "glibc_max": "2.17",
+      "libraries": ["ld-linux-x86-64.so.2", "libc.so.6", "libdl.so.2", "libm.so.6", "libpthread.so.0", "librt.so.1", "libutil.so.1"]
+    },
+    "provisioner": {
+      "glibc_max": "2.34",
+      "libraries": ["ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1", "libm.so.6"]
+    }
+  }
+}

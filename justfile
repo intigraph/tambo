@@ -24,6 +24,7 @@ check:
     python3 scripts/test-e579-bounded-delivery.py
     python3 scripts/test-macos-job-manifest-migration.py
     python3 scripts/test-macos-job-runtime-build.py
+    python3 scripts/test-linux-job-runtime-build.py
     sh -n scripts/install.sh scripts/check-release-assets.sh scripts/test-release-install.sh scripts/check-crate-version.sh scripts/setup-environment.sh scripts/build-stack-packs.sh
     cargo fmt --check
     cargo clippy --all-targets --all-features -- -D warnings
