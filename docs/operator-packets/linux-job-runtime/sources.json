@@ -8,10 +8,10 @@
     "sha256": "6a79e922e50006b601f29e688407659da1c2b86ebcd4e9c7254cf234be8b89de"
   },
   "shantytown": {
-    "version": "0.73.2",
-    "commit": "96f4e5d452b5a87691ebb3621a30cc7d7db0cad7",
-    "url": "https://codeload.github.com/intigraph/shantytown/tar.gz/96f4e5d452b5a87691ebb3621a30cc7d7db0cad7",
-    "sha256": "c3254c95954ef380672a2dee48f956e4f33ffddc29d342a0689dc201e737a1ac"
+    "version": "0.75.0",
+    "commit": "55ccc3e1855d5a0892de0924ff02c45adb819335",
+    "url": "https://codeload.github.com/intigraph/shantytown/tar.gz/55ccc3e1855d5a0892de0924ff02c45adb819335",
+    "sha256": "8b7eafee0ae0587fa6cf6542969c02f384b37ea375334ce1af5a49cdd946f615"
   },
   "system_abi": {
     "interpreter": "/lib64/ld-linux-x86-64.so.2",
