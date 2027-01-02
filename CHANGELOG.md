@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/intigraph/tambo/compare/v0.20.6...v0.21.0) (2027-01-02)
+
+
+### Features
+
+* **runtime:** build and verify a Linux x86_64 job runtime ([#540](https://github.com/intigraph/tambo/issues/540)) ([f6dfb9f](https://github.com/intigraph/tambo/commit/f6dfb9fe19266d1ada3e94341601c12fa4fb9500))
+
 ## [0.20.6](https://github.com/intigraph/tambo/compare/v0.20.5...v0.20.6) (2027-01-01)
 
 
