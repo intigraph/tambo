@@ -87,19 +87,22 @@ Optional Shantytown hook messages do not require a crew installation.
 ### Advanced: connect to a shared, authenticated Quipu server
 
 Remote mode is opt-in: set `QUIPU_SERVER` to the server you intend to use, or
-create a plan with `--quipu-mcp-url`. Obtain an administrator-issued token and
-provision it before verification:
+create a plan with `--quipu-mcp-url`. Create a credential on this host, send the
+printed JSON (it holds no secret) to the server administrator, and provision the
+token after they register it:
 
 ```bash
-tambo provision-quipu-token --from /secure/issued-token --server https://your-quipu-server.example
+tambo request-quipu-credential --principal https://example.org/crew/my-host
+tambo provision-quipu-token --from ~/.config/quipu/requests/<credential_id>.token --server https://your-quipu-server.example
 export QUIPU_SERVER=https://your-quipu-server.example
 tambo verify
 ```
 
 Remote verification requires the canonical credential with `0400/0700`
 permissions, proves that unauthenticated access is refused and the selected
-credential is accepted, and refuses token rotation. Missing or rejected
-credentials stop verification. Never put a token in the plan or a server URL.
+credential is accepted. Provisioning replaces a different credential only with
+`--replace`; see [Quipu credentials](configuration.md#quipu-credentials-advanced-remote-mode)
+for replacement and rollback. Missing or rejected credentials stop verification. Never put a token in the plan or a server URL.
 Unset `QUIPU_SERVER` to use the local default; an explicit `quipu_mcp` plan
 remains remote until you remove that configuration deliberately.
 

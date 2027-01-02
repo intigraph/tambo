@@ -120,12 +120,24 @@ enum Commands {
         #[arg(long)]
         no_agent_hooks: bool,
     },
-    /// Install an administrator-issued Quipu token after proving acceptance; never rotate
+    /// Create a Quipu credential on this host and print only its registration entry
+    RequestQuipuCredential {
+        /// Absolute IRI of the existing identity this credential will act as
+        #[arg(long)]
+        principal: String,
+        /// Unique non-secret name; derived from the principal and token hash when omitted
+        #[arg(long)]
+        credential_id: Option<String>,
+    },
+    /// Install a Quipu token after proving that the server accepts it
     ProvisionQuipuToken {
         #[arg(long = "from")]
         source: PathBuf,
         #[arg(long)]
         server: String,
+        /// Replace a different installed credential, keeping it as token.previous
+        #[arg(long)]
+        replace: bool,
     },
     /// Install, verify or remove the query-first hooks for Claude Code and Codex
     #[cfg(unix)]
@@ -899,8 +911,18 @@ fn main() -> Result<()> {
             }
         }
 
-        Commands::ProvisionQuipuToken { source, server } => {
-            engine::provision_quipu_credential(&source, &server)?;
+        Commands::RequestQuipuCredential {
+            principal,
+            credential_id,
+        } => {
+            engine::request_quipu_credential(&principal, credential_id.as_deref())?;
+        }
+        Commands::ProvisionQuipuToken {
+            source,
+            server,
+            replace,
+        } => {
+            engine::provision_quipu_credential(&source, &server, replace)?;
         }
         #[cfg(unix)]
         Commands::Hooks { command } => match command {

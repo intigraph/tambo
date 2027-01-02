@@ -3,7 +3,7 @@ use std::{env, fs, path::Path, process::Command};
 
 use anyhow::{bail, Context, Result};
 
-const FIX: &str = "install the issued token with `install -d -m 700 \"$HOME/.config/quipu\" && install -m 400 /secure/issued-token \"$HOME/.config/quipu/token\"`; run `tambo doctor`";
+const FIX: &str = "create a host-own credential with `tambo request-quipu-credential --principal <IRI>`, or install the issued token with `install -d -m 700 \"$HOME/.config/quipu\" && install -m 400 /secure/issued-token \"$HOME/.config/quipu/token\"`; run `tambo doctor`";
 
 fn check_file(home: &Path) -> Result<()> {
     let path = home.join(".config/quipu/token");
@@ -61,8 +61,22 @@ fn verify_current(server: &str) -> Result<()> {
     classify(read_status(server, Some(auth.path()), "caboodle-verify")?)
 }
 
-/// Install an issued credential after proving it, without replacing an identity.
-pub(crate) fn provision(source: &Path, server: &str, home: &Path) -> Result<()> {
+/// What provisioning did to the canonical file.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Installed {
+    New,
+    Unchanged,
+    Replaced,
+}
+
+/// Install an issued credential after proving it. A different credential that
+/// is already installed stays unless the caller explicitly asked to replace it.
+pub(crate) fn provision(
+    source: &Path,
+    server: &str,
+    home: &Path,
+    replace: bool,
+) -> Result<Installed> {
     use std::io::Write;
     let value = fs::read_to_string(source).context("cannot read issued Quipu credential file")?;
     let value = value.trim();
@@ -78,39 +92,91 @@ pub(crate) fn provision(source: &Path, server: &str, home: &Path) -> Result<()> 
         );
     }
     classify(read_status(server, Some(auth.path()), "caboodle-verify")?)?;
-    let path = home.join(".config/quipu/token");
-    match fs::read_to_string(&path) {
-        Ok(existing) if existing.trim() != value => bail!("refusing to replace an existing Quipu credential; rotation requires a separate explicit decision"),
-        Ok(_) => return check_file(home),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+    let installed = install(value, home, replace)?;
+    check_file(home)?;
+    crate::quipu_request::discard_installed(home, source, value)?;
+    Ok(installed)
+}
+
+/// The installed credential, or None when there is none. Refuses a different
+/// one unless replacement was requested.
+fn existing(path: &Path, value: &str, replace: bool) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(existing) if existing.trim() != value && !replace => bail!("refusing to replace an existing Quipu credential; rotation requires a separate explicit decision (--replace)"),
+        Ok(existing) => Ok(Some(existing)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => bail!("cannot inspect existing Quipu credential; refusing to replace it"),
     }
+}
+
+/// Write a value whose acceptance is already proven.
+fn install(value: &str, home: &Path, replace: bool) -> Result<Installed> {
+    let path = home.join(".config/quipu/token");
+    if existing(&path, value, replace)?.is_some_and(|old| old.trim() == value) {
+        return Ok(Installed::Unchanged);
+    }
     let parent = path.parent().expect("token has parent");
-    fs::create_dir_all(parent)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        let mut candidate =
-            tempfile::NamedTempFile::new_in(parent).context("stage canonical Quipu credential")?;
-        candidate.write_all(value.as_bytes())?;
-        candidate.as_file().sync_all()?;
-        candidate
-            .as_file()
-            .set_permissions(fs::Permissions::from_mode(0o400))?;
-        candidate.persist_noclobber(&path).map_err(|_| {
-            anyhow::anyhow!(
-                "canonical credential appeared during provisioning; refusing to replace it"
-            )
-        })?;
+    crate::quipu_request::private_dir(parent)?;
+    // Two replacements at once could otherwise lose the rollback copy.
+    let lock = fs::File::open(parent)?;
+    fs2::FileExt::lock_exclusive(&lock).context("lock the Quipu credential directory")?;
+    let Some(old) = existing(&path, value, replace)? else {
+        crate::quipu_request::stage(parent, value.as_bytes())?
+            .persist_noclobber(&path)
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "canonical credential appeared during provisioning; refusing to replace it"
+                )
+            })?;
+        return Ok(Installed::New);
+    };
+    if old.trim() == value {
+        return Ok(Installed::Unchanged);
     }
-    #[cfg(not(unix))]
-    {
-        bail!(
-            "cannot prove required 0400/0700 permissions on this platform; no credential installed"
-        );
+    if fs::symlink_metadata(&path)?.file_type().is_symlink() {
+        bail!("canonical Quipu credential is a symbolic link managed elsewhere; refusing to replace it");
     }
-    check_file(home)
+    let previous = crate::quipu_request::previous_path(home);
+    let kept = match fs::read_to_string(&previous) {
+        Ok(kept) => Some(kept),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => bail!("cannot inspect ~/.config/quipu/token.previous; nothing replaced"),
+    };
+    // Rolling back swaps the two files; any third credential must not be lost.
+    if kept
+        .as_deref()
+        .is_some_and(|kept| kept.trim() != value && kept.trim() != old.trim())
+    {
+        bail!("~/.config/quipu/token.previous holds another credential; remove it once it is no longer needed for rollback; nothing replaced");
+    }
+    swap(&path, &previous, value, &old, kept.as_deref())?;
+    lock.sync_all()?;
+    Ok(Installed::Replaced)
+}
+
+/// Keep `old` for rollback and put `value` in its place. On failure both files
+/// are as they were.
+fn swap(path: &Path, previous: &Path, value: &str, old: &str, kept: Option<&str>) -> Result<()> {
+    use crate::quipu_request::stage;
+    let parent = path.parent().expect("token has parent");
+    let candidate = stage(parent, value.as_bytes())?;
+    stage(parent, old.as_bytes())?
+        .persist(previous)
+        .map_err(|error| error.error)
+        .context("keep the current credential for rollback; nothing replaced")?;
+    // One rename: a reader sees the old credential or the new one, never none.
+    let Err(error) = candidate.persist(path) else {
+        return Ok(());
+    };
+    match kept {
+        Some(kept) => {
+            stage(parent, kept.as_bytes())?
+                .persist(previous)
+                .map_err(|error| error.error)?;
+        }
+        None => fs::remove_file(previous)?,
+    }
+    Err(error.error).context("install the new Quipu credential; the current one is unchanged")
 }
 
 fn read_status(server: &str, auth: Option<&Path>, client: &str) -> Result<u16> {
@@ -163,6 +229,24 @@ mod tests {
             assert!(classify(code).is_err());
         }
         assert!(classify(401).unwrap_err().to_string().contains("rejected"));
+    }
+    #[test]
+    #[cfg(unix)]
+    fn failed_swap_restores_the_rollback_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let previous = dir.path().join("token.previous");
+        // A directory cannot be replaced by a file, so the last rename fails.
+        let path = dir.path().join("token");
+        fs::create_dir(&path).unwrap();
+        assert!(swap(&path, &previous, "new", "old", None).is_err());
+        assert!(!previous.exists());
+        fs::write(&previous, "new").unwrap();
+        let error = swap(&path, &previous, "new", "old", Some("new")).unwrap_err();
+        assert!(error.to_string().contains("current one is unchanged"));
+        assert_eq!(fs::read_to_string(&previous).unwrap(), "new");
+        assert!(path.is_dir());
+        // No staged secret is left behind.
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
     #[test]
     #[cfg(unix)]

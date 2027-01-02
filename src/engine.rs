@@ -1047,12 +1047,37 @@ fn seed_self_test_store() -> Result<(tempfile::TempDir, std::path::PathBuf)> {
     Ok((dir, db))
 }
 
-/// Provision a pre-issued client credential; never mint or rotate an identity.
-pub fn provision_quipu_credential(source: &Path, server: &str) -> Result<()> {
+/// Provision an accepted client credential; replacing another one is explicit.
+pub fn provision_quipu_credential(source: &Path, server: &str, replace: bool) -> Result<()> {
+    use crate::quipu_credential::Installed;
     let home = std::env::var_os("HOME").context("HOME required for canonical Quipu credential")?;
-    crate::quipu_credential::provision(source, server, Path::new(&home))?;
+    let installed = crate::quipu_credential::provision(source, server, Path::new(&home), replace)?;
     println!(
         "quipu credential: issued file accepted and canonical installation verified (0400/0700)"
+    );
+    if installed == Installed::Replaced {
+        println!(
+            "quipu credential: replaced; the earlier one is kept at ~/.config/quipu/token.previous for rollback. Remove it once `tambo doctor` confirms the new one"
+        );
+    }
+    let selected = crate::quipu_auth::source();
+    if !selected.starts_with("default ") {
+        eprintln!("warning: {selected} still takes precedence over the installed credential");
+    }
+    Ok(())
+}
+
+/// Create a bearer on this host and print only its registration entry. Stdout
+/// carries that JSON and nothing else, so it can be piped or saved.
+pub fn request_quipu_credential(principal: &str, credential_id: Option<&str>) -> Result<()> {
+    let home = std::env::var_os("HOME").context("HOME required for Quipu credential requests")?;
+    let request = crate::quipu_request::request(Path::new(&home), principal, credential_id)?;
+    println!("{}", serde_json::to_string_pretty(&request.registration)?);
+    eprintln!(
+        "quipu credential request: {}; the token stays in {} (0400).\nSend only the JSON above to the server administrator. After they register it, run:\n  tambo provision-quipu-token --from {} --server <URL>\nAdd --replace if this host already has a credential.",
+        if request.created { "created" } else { "already pending, no new token" },
+        request.token_file.display(),
+        request.token_file.display(),
     );
     Ok(())
 }
